@@ -1,0 +1,9 @@
+iti:
+  num_heads: 48          # K, number of top heads to intervene on
+  alpha: 15.0            # intervention strength
+  num_fold: 2
+  val_ratio: 0.2         # ratio of validation set size to the fold's train set
+  use_center_of_mass: true
+  seed: 42
+  max_new_tokens: 50
+  judge_model: deepseek/deepseek-v4-pro

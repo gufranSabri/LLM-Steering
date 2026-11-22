@@ -1,0 +1,65 @@
+# ITI's own method config -- loaded separately from src.config.Config
+# (which only knows about llm/dataset/data_root); every method under src/
+# follows this same split.
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+from src.config import Config, DEFAULT_CONFIG, _build, _deep_merge
+
+
+@dataclass
+class ItiConfig:
+    num_heads: int = 48
+    alpha: float = 15.0
+    num_fold: int = 2
+    val_ratio: float = 0.2
+    use_center_of_mass: bool = True
+    seed: int = 42
+    max_new_tokens: int = 50
+    judge_model: str = "deepseek/deepseek-v4-pro"
+
+    def validate(self) -> None:
+        if self.num_heads < 1:
+            raise ValueError("iti.num_heads must be >= 1")
+        if self.alpha <= 0:
+            raise ValueError("iti.alpha must be > 0")
+        if self.num_fold < 2:
+            raise ValueError("iti.num_fold must be >= 2")
+        if not 0.0 < self.val_ratio < 1.0:
+            raise ValueError("iti.val_ratio must be in (0, 1)")
+        if self.max_new_tokens < 1:
+            raise ValueError("iti.max_new_tokens must be >= 1")
+
+
+def load_config(path: str | Path, dataset_config: str | Path | None = None) -> tuple[Config, ItiConfig]:
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"config not found: {path}")
+
+    raw: dict = {}
+    if DEFAULT_CONFIG.exists() and path.resolve() != DEFAULT_CONFIG.resolve():
+        with open(DEFAULT_CONFIG) as f:
+            raw = yaml.safe_load(f) or {}
+
+    with open(path) as f:
+        raw = _deep_merge(raw, yaml.safe_load(f) or {})
+
+    if dataset_config is not None:
+        with open(dataset_config) as f:
+            raw = _deep_merge(raw, yaml.safe_load(f) or {})
+
+    iti_section = raw.pop("iti", {}) or {}
+    known = {f for f in ItiConfig.__dataclass_fields__}
+    unknown = set(iti_section) - known
+    if unknown:
+        raise ValueError(f"unknown key(s) in 'iti': {sorted(unknown)}. Valid: {sorted(known)}")
+    iti_cfg = ItiConfig(**dict(iti_section))
+    iti_cfg.validate()
+
+    cfg = _build(raw)
+    return cfg, iti_cfg

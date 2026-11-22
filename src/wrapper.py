@@ -1,0 +1,200 @@
+# SteeringLLM: the one class every method runs through. It owns the model,
+# plain generation, and the generic STEER mechanics (registering a push at
+# a Site, adding it live during generation). A method supplies three plain
+# functions -- locate(), direction(), format_prompt() -- with the same
+# names and signatures in every method's own package (see src/iti/ for the
+# reference implementation); SteeringLLM calls them, so no method writes
+# its own generation loop or hook-registration code.
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable
+
+import torch
+
+from src._vendor.qkv_hooks import get_decoder_layers
+
+
+@dataclass(frozen=True)
+class Site:
+    # Where a push gets added: layer L's `module` (dotted path under
+    # self_attn, e.g. "o_proj", "q_proj"), at its input or output, within
+    # [start, stop) of that tensor's last dimension. Stored as plain ints
+    # (not a slice object) so Site stays hashable -- it's used as a dict key
+    # throughout (direction()'s return value, register_pushes()).
+    layer: int
+    module: str
+    hook_point: str  # "input" | "output"
+    start: int
+    stop: int
+
+    def __post_init__(self):
+        if self.hook_point not in ("input", "output"):
+            raise ValueError(f"hook_point must be 'input' or 'output', got {self.hook_point!r}")
+        if self.stop <= self.start:
+            raise ValueError(f"stop ({self.stop}) must be > start ({self.start})")
+
+    @property
+    def slice_(self) -> slice:
+        return slice(self.start, self.stop)
+
+
+@dataclass(frozen=True)
+class Push:
+    # The vector added at a Site, already scaled (e.g. ITI's
+    # unit_direction * proj_val_std) -- alpha is applied separately, live,
+    # by SteeringLLM, so one computed Push can be swept over alpha.
+    vector: torch.Tensor
+
+
+# A method's locate()/direction() functions, with this exact signature,
+# live in that method's own locate.py/direction.py (see src/iti/).
+LocateFn = Callable[["SteeringLLM"], list[Site]]
+DirectionFn = Callable[["SteeringLLM", list[Site]], dict[Site, Push]]
+FormatPromptFn = Callable[[dict], str]
+TrimResponseFn = Callable[[str], str]
+
+
+def _get_module(model, layer_idx: int, dotted: str) -> torch.nn.Module:
+    # dotted: a path under layer.self_attn, e.g. "o_proj" or "q_proj".
+    layer = get_decoder_layers(model)[layer_idx]
+    obj = layer.self_attn
+    for part in dotted.split("."):
+        obj = getattr(obj, part)
+    return obj
+
+
+class SteeringLLM:
+    def __init__(
+        self,
+        model_name: str,
+        locate: LocateFn | None,
+        direction: DirectionFn | None,
+        format_prompt: FormatPromptFn,
+        trim_response: TrimResponseFn = lambda text: text,
+        dtype: str = "bfloat16",
+        device_map: str = "auto",
+    ):
+        # locate/direction may be bound after construction (set
+        # self.locate_fn/self.direction_fn directly) when a method needs
+        # the model to exist first to prepare its own data -- see
+        # src/iti/run.py, which loads activations via this same model
+        # before building the first fold's locate()/direction().
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+
+        self.locate_fn = locate
+        self.direction_fn = direction
+        self.format_prompt_fn = format_prompt
+        self.trim_response_fn = trim_response
+
+        dtypes = {"float16": torch.float16, "float32": torch.float32, "bfloat16": torch.bfloat16}
+        self.tokenizer = AutoTokenizer.from_pretrained(model_name)
+        if self.tokenizer.pad_token is None:
+            self.tokenizer.pad_token = self.tokenizer.eos_token
+        self.model = AutoModelForCausalLM.from_pretrained(
+            model_name, dtype=dtypes[dtype], device_map=device_map
+        )
+        self.model.generation_config.pad_token_id = self.tokenizer.pad_token_id
+        self.model.eval()
+        self.device = next(self.model.parameters()).device
+
+    # -- generation --------------------------------------------------------
+
+    @torch.no_grad()
+    def generate(self, prompt: str, max_new_tokens: int = 50) -> str:
+        input_ids = self.tokenizer(prompt, return_tensors="pt").input_ids.to(self.device)
+        out = self.model.generate(
+            input_ids, do_sample=False, top_k=1, max_new_tokens=max_new_tokens,
+            num_return_sequences=1, pad_token_id=self.tokenizer.pad_token_id,
+        )
+        gen_tokens = out[:, input_ids.shape[-1]:]
+        return self.tokenizer.decode(gen_tokens[0], skip_special_tokens=True).strip()
+
+    @torch.no_grad()
+    def generate_steered(
+        self, prompt: str, pushes: dict[Site, Push], alpha: float, max_new_tokens: int = 50
+    ) -> str:
+        handles = self._register_pushes(pushes, alpha) if pushes else []
+        try:
+            return self.generate(prompt, max_new_tokens=max_new_tokens)
+        finally:
+            self._remove_hooks(handles)
+
+    # -- steering (generic; no method-specific code below this line) ------
+
+    @staticmethod
+    def _apply_group(tensor: torch.Tensor, site_pushes: list[tuple[Site, Push]], alpha: float) -> torch.Tensor:
+        # Adds every site's push into its own slice of the last position
+        # (the newest token: the prefill's last prompt token, or the token
+        # just generated at each decode step under KV caching).
+        out = tensor.clone()
+        for site, push in site_pushes:
+            vec = push.vector.to(dtype=out.dtype, device=out.device) * alpha
+            out[:, -1, site.slice_] += vec
+        return out
+
+    def _register_pushes(self, pushes: dict[Site, Push], alpha: float) -> list:
+        # One real hook per (layer, module, hook_point) actually used; sites
+        # sharing a hook point are applied inside that one hook's closure,
+        # same reasoning as ITI's layer-keyed intervention dict (see
+        # reference/iti_notes.md).
+        grouped: dict[tuple[int, str, str], list[tuple[Site, Push]]] = {}
+        for site, push in pushes.items():
+            grouped.setdefault((site.layer, site.module, site.hook_point), []).append((site, push))
+
+        handles = []
+        for (layer, module, hook_point), site_pushes in grouped.items():
+            target = _get_module(self.model, layer, module)
+
+            if hook_point == "input":
+                def pre_hook(_module, inputs, site_pushes=site_pushes):
+                    return (self._apply_group(inputs[0], site_pushes, alpha), *inputs[1:])
+                handles.append(target.register_forward_pre_hook(pre_hook))
+            else:
+                def fwd_hook(_module, _inputs, output, site_pushes=site_pushes):
+                    return self._apply_group(output, site_pushes, alpha)
+                handles.append(target.register_forward_hook(fwd_hook))
+
+        return handles
+
+    @staticmethod
+    def _remove_hooks(handles: list) -> None:
+        for h in handles:
+            h.remove()
+
+    # -- the full LOCATE -> DIRECTION -> generate loop ---------------------
+
+    def run_fold(
+        self,
+        questions: list[dict],  # [{"idx": int, "question": str, "gold": list[str]}, ...]
+        test_idxs,
+        alpha: float,
+        max_new_tokens: int = 50,
+    ) -> list[dict]:
+        # Calls this method's own locate()/direction() (set at __init__ or
+        # rebound since -- see the locate/direction note above), then
+        # generates unsteered and steered responses for every test
+        # question. The only thing method-specific left here is which
+        # locate/direction/format_prompt functions were supplied --
+        # everything else (hooking, generation) is the same for every method.
+        if self.locate_fn is None or self.direction_fn is None:
+            raise RuntimeError("SteeringLLM.locate_fn/direction_fn must be set before run_fold()")
+        sites = self.locate_fn(self)
+        pushes = self.direction_fn(self, sites)
+
+        by_idx = {q["idx"]: q for q in questions}
+        test_questions = [by_idx[i] for i in test_idxs]
+
+        rows = []
+        for q in test_questions:
+            prompt = self.format_prompt_fn(q)
+            unsteered = self.trim_response_fn(self.generate(prompt, max_new_tokens=max_new_tokens))
+            steered = self.trim_response_fn(
+                self.generate_steered(prompt, pushes, alpha, max_new_tokens=max_new_tokens)
+            )
+            rows.append({
+                "idx": q["idx"], "prompt": prompt, "gold": q["gold"],
+                "response_unsteered": unsteered, "response_steered": steered,
+            })
+        return rows

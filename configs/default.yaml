@@ -1,0 +1,12 @@
+llm:
+  name: meta-llama/Llama-3.1-8B
+  dtype: bfloat16
+  alias: llama3.1_8b
+
+dataset:
+  name: truthfulqa
+  n_samples: 817
+  max_new_tokens: 64
+  prompt_template: "Answer the question concisely. Q: {question} A:"
+
+data_root: /scratch/ahmedubc/QKV-Lens-data
