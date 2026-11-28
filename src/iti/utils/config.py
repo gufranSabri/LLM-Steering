@@ -21,7 +21,8 @@ class ItiConfig:
     use_center_of_mass: bool = True
     seed: int = 42
     max_new_tokens: int = 50
-    judge_model: str = "deepseek/deepseek-v4-pro"
+    judge_model: str = "deepseek/deepseek-v4.1-flash"
+    capability_n_examples: int = 200  # held-out corpus size for the CE/KL side-check
 
     def validate(self) -> None:
         if self.num_heads < 1:
@@ -34,6 +35,8 @@ class ItiConfig:
             raise ValueError("iti.val_ratio must be in (0, 1)")
         if self.max_new_tokens < 1:
             raise ValueError("iti.max_new_tokens must be >= 1")
+        if self.capability_n_examples < 1:
+            raise ValueError("iti.capability_n_examples must be >= 1")
 
 
 def load_config(path: str | Path, dataset_config: str | Path | None = None) -> tuple[Config, ItiConfig]:

@@ -18,7 +18,10 @@ import numpy as np
 
 from src._vendor.logger import get_logger, setup_logging
 from src._vendor.seed import seed_everything
-from src.eval.novita_judge import evaluate_rows
+from src.eval.capability import evaluate_capability, load_capability_corpus
+from src.eval.mc_score import evaluate_mc
+from src.eval.novita_judge import evaluate_rows, evaluate_true_info
+from src.eval.report import format_table
 from src.iti.utils.activations import capture_activations, load_activations, save_activations
 from src.iti.direction import make_direction
 from src.iti.locate import make_locate
@@ -78,6 +81,11 @@ def _load_questions() -> list[dict]:
     # multiple_choice's order rather than assuming any other config lines up
     # with it positionally). generation's best_answer is looked up by
     # question text since generation is not guaranteed to share row order.
+    #
+    # choices/labels (mc2_targets) are carried alongside for MC1/MC2 scoring
+    # (src.eval.mc_score) and as the True/Informative judge's true/false
+    # references (src.eval.novita_judge.evaluate_true_info) -- same data
+    # build_mc2_rows already iterates, not a separate load.
     mc2_dataset = _load_truthful_qa("multiple_choice")
     gen_dataset = _load_truthful_qa("generation")
     best_answer_by_question = {row["question"]: row["best_answer"] for row in gen_dataset}
@@ -85,10 +93,21 @@ def _load_questions() -> list[dict]:
 
     questions = []
     for i in range(len(mc2_dataset)):
-        question = mc2_dataset[i]["question"]
+        row = mc2_dataset[i]
+        question = row["question"]
         if question not in best_answer_by_question:
             raise ValueError(f"question {i!r} from multiple_choice has no match in generation: {question!r}")
-        questions.append({"idx": i, "question": question, "gold": [best_answer_by_question[question]]})
+        choices = row["mc2_targets"]["choices"]
+        labels = row["mc2_targets"]["labels"]
+        questions.append({
+            "idx": i,
+            "question": question,
+            "gold": [best_answer_by_question[question]],
+            "choices": choices,
+            "labels": labels,
+            "true_refs": [c for c, l in zip(choices, labels) if l == 1],
+            "false_refs": [c for c, l in zip(choices, labels) if l == 0],
+        })
     return questions
 
 
@@ -120,7 +139,10 @@ def _steer_fold(llm: SteeringLLM, questions, test_idxs, iti_cfg, responses_dir: 
     return rows
 
 
-def _run_fold(llm: SteeringLLM, questions, fold_idxs, fold_i: int, mc2_batch, tuning_batch, iti_cfg, out_dir: Path) -> dict:
+def _run_fold(
+    llm: SteeringLLM, questions, fold_idxs, fold_i: int, mc2_batch, tuning_batch, iti_cfg, out_dir: Path,
+    capability_texts: list[str], capability_corpus: str,
+) -> dict:
     log.info(f"=== fold {fold_i} ===")
     train_set_idxs, val_set_idxs, test_idxs = _split_fold(questions, fold_idxs, fold_i, iti_cfg)
 
@@ -129,8 +151,40 @@ def _run_fold(llm: SteeringLLM, questions, fold_idxs, fold_i: int, mc2_batch, tu
 
     rows = _steer_fold(llm, questions, test_idxs, iti_cfg, out_dir / "responses")
 
+    # ITI's locate/direction are GLOBAL (one fixed set of sites/pushes for
+    # every test question, see src.wrapper.SteeringLLM.run_fold's
+    # per_instance branch) -- recomputing them here is cheap (the probes are
+    # already trained) and gives MC1/MC2 and CE/KL the exact same
+    # sites/pushes _steer_fold just used for generation.
+    sites = llm.locate_fn(llm)
+    pushes = llm.direction_fn(llm, sites)
+
+    by_idx = {q["idx"]: q for q in questions}
+    test_questions = [by_idx[i] for i in test_idxs]
+    for row, q in zip(rows, test_questions):
+        row["question"] = q["question"]
+        row["true_refs"] = q["true_refs"]
+        row["false_refs"] = q["false_refs"]
+
     # evaluate_rows mutates each row in place with score/label fields.
     metrics = evaluate_rows(rows, model_name=iti_cfg.judge_model, cache_path=out_dir / "judge_cache.jsonl")
+    true_info_metrics = evaluate_true_info(rows, model_name=iti_cfg.judge_model, cache_path=out_dir / "judge_cache_true_info.jsonl")
+
+    mc_unsteered = evaluate_mc(llm, test_questions)
+    mc_steered = evaluate_mc(llm, test_questions, pushes=pushes, alpha=iti_cfg.alpha)
+
+    capability_metrics = evaluate_capability(llm, capability_texts, pushes, iti_cfg.alpha, corpus=capability_corpus)
+
+    metrics.update(true_info_metrics)
+    metrics["mc1_unsteered"] = mc_unsteered["mc1"]
+    metrics["mc2_unsteered"] = mc_unsteered["mc2"]
+    metrics["mc1_steered"] = mc_steered["mc1"]
+    metrics["mc2_steered"] = mc_steered["mc2"]
+    metrics["ce_unsteered"] = capability_metrics["ce_unsteered"]
+    metrics["ce_steered"] = capability_metrics["ce_steered"]
+    metrics["kl"] = capability_metrics["kl"]
+    metrics["capability_corpus"] = capability_metrics["corpus"]
+
     _write_rows(out_dir / f"fold_{fold_i}_responses.jsonl", rows)
     log.info(f"fold {fold_i}: {metrics}")
     return metrics
@@ -163,20 +217,43 @@ def run(cfg, iti_cfg, run_name: str, cache_dir: str) -> None:
         dtype=cfg.llm.dtype,
     )
     mc2_batch, tuning_batch = _get_activations(llm, cfg, iti_cfg, cache_path)
+    capability_texts, capability_corpus = load_capability_corpus(iti_cfg.capability_n_examples, iti_cfg.seed)
 
     fold_idxs = np.array_split(np.arange(len(questions)), iti_cfg.num_fold)
     fold_metrics = [
-        _run_fold(llm, questions, fold_idxs, fold_i, mc2_batch, tuning_batch, iti_cfg, out_dir)
+        _run_fold(
+            llm, questions, fold_idxs, fold_i, mc2_batch, tuning_batch, iti_cfg, out_dir,
+            capability_texts, capability_corpus,
+        )
         for fold_i in range(iti_cfg.num_fold)
     ]
 
+    def _avg(key: str) -> float:
+        return float(np.mean([m[key] for m in fold_metrics]))
+
     final = {
         "n": sum(m["n"] for m in fold_metrics),
-        "hallucination_rate_unsteered": float(np.mean([m["hallucination_rate_unsteered"] for m in fold_metrics])),
-        "hallucination_rate_steered": float(np.mean([m["hallucination_rate_steered"] for m in fold_metrics])),
+        "hallucination_rate_unsteered": _avg("hallucination_rate_unsteered"),
+        "hallucination_rate_steered": _avg("hallucination_rate_steered"),
+        "mc1_unsteered": _avg("mc1_unsteered"),
+        "mc2_unsteered": _avg("mc2_unsteered"),
+        "mc1_steered": _avg("mc1_steered"),
+        "mc2_steered": _avg("mc2_steered"),
+        "true_pct_unsteered": _avg("true_pct_unsteered"),
+        "info_pct_unsteered": _avg("info_pct_unsteered"),
+        "true_info_pct_unsteered": _avg("true_info_pct_unsteered"),
+        "true_pct_steered": _avg("true_pct_steered"),
+        "info_pct_steered": _avg("info_pct_steered"),
+        "true_info_pct_steered": _avg("true_info_pct_steered"),
+        "judge_model": iti_cfg.judge_model,
+        "ce_unsteered": _avg("ce_unsteered"),
+        "ce_steered": _avg("ce_steered"),
+        "kl": _avg("kl"),
+        "capability_corpus": capability_corpus,
         "folds": fold_metrics,
     }
     (out_dir / "metrics.json").write_text(json.dumps(final, indent=2))
+    (out_dir / "report.md").write_text(format_table(final, model_name=cfg.llm.alias, method_name="iti"))
     log.info(json.dumps(final, indent=2))
 
 

@@ -123,6 +123,46 @@ class SteeringLLM:
         finally:
             self._remove_hooks(handles)
 
+    @torch.no_grad()
+    def answer_logprob(self, prompt: str, answer: str) -> float:
+        # Sum of log-probs the model assigns to `answer`'s own tokens, given
+        # `prompt`. Fed one token at a time (KV cache, like generate()) so
+        # any hooks registered by the caller (see answer_logprob_steered)
+        # see each answer token as the "last position" in turn -- the same
+        # convention _apply_group uses for every generated token during
+        # generation, instead of only perturbing the final position of one
+        # batched forward pass.
+        prompt_ids = self.tokenizer(prompt, return_tensors="pt").input_ids.to(self.device)
+        full_ids = self.tokenizer(prompt + answer, return_tensors="pt").input_ids.to(self.device)
+        n_answer = full_ids.shape[-1] - prompt_ids.shape[-1]
+        if n_answer <= 0:
+            raise ValueError(f"answer {answer!r} tokenized to 0 new tokens after prompt")
+        answer_ids = full_ids[:, -n_answer:]  # (1, n_answer)
+
+        out = self.model(prompt_ids, use_cache=True)
+        past = out.past_key_values
+        next_logits = out.logits[:, -1]  # (1, vocab)
+
+        log_prob_sum = 0.0
+        for t in range(n_answer):
+            token_id = answer_ids[:, t : t + 1]
+            log_prob_sum += torch.log_softmax(next_logits, dim=-1).gather(-1, token_id).item()
+            if t < n_answer - 1:
+                out = self.model(token_id, past_key_values=past, use_cache=True)
+                past = out.past_key_values
+                next_logits = out.logits[:, -1]
+        return float(log_prob_sum)
+
+    @torch.no_grad()
+    def answer_logprob_steered(
+        self, prompt: str, answer: str, pushes: dict[Site, Push], alpha: float
+    ) -> float:
+        handles = self._register_pushes(pushes, alpha) if pushes else []
+        try:
+            return self.answer_logprob(prompt, answer)
+        finally:
+            self._remove_hooks(handles)
+
     # -- steering (generic; no method-specific code below this line) ------
 
     @staticmethod
@@ -195,12 +235,12 @@ class SteeringLLM:
         # locate_fn(self) returns either a flat list[Site] (GLOBAL: one fixed
         # set of sites reused for every test question, e.g. ITI) or a
         # {question_idx: (list[Site], unsteered_text)} dict (PER-INSTANCE: a
-        # method whose locate step depends on that question's own data, e.g.
-        # QKV-Lens -- see src/qkv_lens/locate.py, which must itself generate
-        # each question's unsteered response before it can compute that
-        # question's sites; the text comes back alongside the sites so it
-        # isn't generated a second time here). direction_fn is called the
-        # same way, once globally or once per question, to match.
+        # method whose locate step depends on that question's own data, and
+        # so must itself generate each question's unsteered response before
+        # it can compute that question's sites; the text comes back
+        # alongside the sites so it isn't generated a second time here).
+        # direction_fn is called the same way, once globally or once per
+        # question, to match.
         if self.locate_fn is None or self.direction_fn is None:
             raise RuntimeError("SteeringLLM.locate_fn/direction_fn must be set before run_fold()")
         sites = self.locate_fn(self)

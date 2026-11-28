@@ -48,24 +48,3 @@ bash scripts/iti.sh iti_sweep_alpha4   # alpha=4
 CACHE_DIR=cache/iti \
 CONFIG=configs/iti_sweep_mid_alpha.yaml \
 bash scripts/iti.sh iti_sweep_alpha8   # alpha=8
-
-# ── QKV-Lens: per-instance saliency-based LOCATE ───────────────────────────
-# Same DIRECTION/STEER as ITI; LOCATE picks heads per test question via IG
-# attribution through detectors/llama3.1_8b_truthfulqa/best.pt instead of
-# ITI's global probe-trained heads. Needs llama3.1_8b (the detector's model).
-
-bash scripts/qkv_lens.sh qkv_lens
-
-# site_mode=qkv targets q_proj.output directly instead of o_proj.input:
-CONFIG=configs/qkv_lens_qkv_mode.yaml \
-bash scripts/qkv_lens.sh qkv_lens_qkv_mode
-
-# ── Analysis: ITI global heads vs QKV-Lens per-instance heads agreement ────
-# Reuses cache/iti/llama3.1_8b_tqa_mc2.npz (from the ITI run above) for the
-# global set; runs QKV-Lens's locate live (o_proj mode) on a sample of test
-# questions, reports mean Jaccard agreement. See src/analysis/head_agreement.py.
-
-python3 -m src.analysis.head_agreement --run-name head_agreement --n-instances 50
-
-
-CONFIG=configs/iti_mean_diff_locate.yaml bash scripts/iti.sh iti_mdl

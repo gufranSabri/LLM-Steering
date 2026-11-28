@@ -6,4 +6,4 @@ iti:
   use_center_of_mass: true
   seed: 42
   max_new_tokens: 50
-  judge_model: deepseek/deepseek-v4-pro
+  judge_model: deepseek/deepseek-v4.1-flash
