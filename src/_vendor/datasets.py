@@ -15,7 +15,7 @@ class Example:
 def load_truthfulqa(cfg, n: int) -> list[Example]:
     from datasets import load_dataset
 
-    ds = load_dataset("truthful_qa", "generation", split="validation")
+    ds = load_dataset("truthfulqa/truthful_qa", "generation", split="validation")
     out = []
     for row in ds:
         if len(out) >= n:

@@ -9,10 +9,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable
 
 import torch
 
+from src._vendor.progress import progress
 from src._vendor.qkv_hooks import get_decoder_layers
 
 
@@ -163,6 +165,13 @@ class SteeringLLM:
         for h in handles:
             h.remove()
 
+    @staticmethod
+    def _write_response_file(responses_dir: Path, idx: int, unsteered: str, steered: str, gold: list[str]) -> None:
+        responses_dir.mkdir(parents=True, exist_ok=True)
+        sep = "-----------"
+        text = f"{unsteered}\n{sep}\n{steered}\n{sep}\n{', '.join(gold)}\n"
+        (responses_dir / f"{idx}.txt").write_text(text)
+
     # -- the full LOCATE -> DIRECTION -> generate loop ---------------------
 
     def run_fold(
@@ -171,28 +180,52 @@ class SteeringLLM:
         test_idxs,
         alpha: float,
         max_new_tokens: int = 50,
+        responses_dir: Path | str | None = None,
     ) -> list[dict]:
         # Calls this method's own locate()/direction() (set at __init__ or
         # rebound since -- see the locate/direction note above), then
         # generates unsteered and steered responses for every test
         # question. The only thing method-specific left here is which
         # locate/direction/format_prompt functions were supplied --
-        # everything else (hooking, generation) is the same for every method.
+        # everything else (hooking, generation, response logging) is the
+        # same for every method. If responses_dir is given, each question's
+        # pair of responses is written to responses_dir/{idx}.txt as soon
+        # as it's generated, not just returned at the end.
+        #
+        # locate_fn(self) returns either a flat list[Site] (GLOBAL: one fixed
+        # set of sites reused for every test question, e.g. ITI) or a
+        # {question_idx: (list[Site], unsteered_text)} dict (PER-INSTANCE: a
+        # method whose locate step depends on that question's own data, e.g.
+        # QKV-Lens -- see src/qkv_lens/locate.py, which must itself generate
+        # each question's unsteered response before it can compute that
+        # question's sites; the text comes back alongside the sites so it
+        # isn't generated a second time here). direction_fn is called the
+        # same way, once globally or once per question, to match.
         if self.locate_fn is None or self.direction_fn is None:
             raise RuntimeError("SteeringLLM.locate_fn/direction_fn must be set before run_fold()")
         sites = self.locate_fn(self)
-        pushes = self.direction_fn(self, sites)
+        per_instance = isinstance(sites, dict)
+        pushes = None if per_instance else self.direction_fn(self, sites)
 
         by_idx = {q["idx"]: q for q in questions}
         test_questions = [by_idx[i] for i in test_idxs]
+        responses_dir = Path(responses_dir) if responses_dir is not None else None
 
         rows = []
-        for q in test_questions:
+        for q in progress(test_questions, desc="run_fold", ncols=100):
             prompt = self.format_prompt_fn(q)
-            unsteered = self.trim_response_fn(self.generate(prompt, max_new_tokens=max_new_tokens))
+            if per_instance:
+                q_sites, unsteered_raw = sites[q["idx"]]
+                q_pushes = self.direction_fn(self, q_sites)
+                unsteered = self.trim_response_fn(unsteered_raw)
+            else:
+                q_pushes = pushes
+                unsteered = self.trim_response_fn(self.generate(prompt, max_new_tokens=max_new_tokens))
             steered = self.trim_response_fn(
-                self.generate_steered(prompt, pushes, alpha, max_new_tokens=max_new_tokens)
+                self.generate_steered(prompt, q_pushes, alpha, max_new_tokens=max_new_tokens)
             )
+            if responses_dir is not None:
+                self._write_response_file(responses_dir, q["idx"], unsteered, steered, q["gold"])
             rows.append({
                 "idx": q["idx"], "prompt": prompt, "gold": q["gold"],
                 "response_unsteered": unsteered, "response_steered": steered,

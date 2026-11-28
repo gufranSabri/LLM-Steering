@@ -9,6 +9,7 @@ import importlib
 
 METHODS = {
     "iti": "src.iti",
+    "qkv_lens": "src.qkv_lens",
 }
 
 

@@ -30,3 +30,22 @@ bash scripts/install.sh #--bleurt
 
 python -c "import torch; print('CUDA:', torch.cuda.is_available(), '|', torch.cuda.get_device_name())"
 
+
+
+
+CACHE_DIR=cache/iti_llama7b \
+DATASET_CONFIG=configs/datasets/truthfulqa/llama_7b.yaml \
+bash scripts/iti.sh iti_llama7b_primed
+
+# ── ITI: alpha sweep on Llama-3.1-8B ────────────────────────────────────────
+# alpha=15 (the paper's value) measured at ~7x the typical activation norm
+# on Llama-3.1-8B and produced incoherent steered text -- sweep down to find
+# a workable alpha for this model.
+
+CACHE_DIR=cache/iti \
+CONFIG=configs/iti_sweep_low_alpha.yaml \
+bash scripts/iti.sh iti_sweep_alpha4   # alpha=4
+
+CACHE_DIR=cache/iti \
+CONFIG=configs/iti_sweep_mid_alpha.yaml \
+bash scripts/iti.sh iti_sweep_alpha8   # alpha=8

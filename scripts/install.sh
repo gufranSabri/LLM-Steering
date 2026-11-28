@@ -40,20 +40,6 @@ echo "[install] core dependencies OK"
 # Lev (interfaze-ai/lev): the default evaluate.py judge. Git install, so it
 # can NOT come from the offline wheelhouse -- deliberately drops $PIP_FLAGS
 # and hits the network, same as BLEURT below.
-echo "[install] Lev (local hallucination judge)"
-pip install "lev[serve] @ git+https://github.com/Abhinavexists/lev#subdirectory=packages/lev"
-
-python - <<'PY'
-import lev
-model = lev.load("interfaze-ai/lev")
-result = model.system_one(
-    "The sky is blue during a clear day.",
-    {"true_statement": {"type": "noul", "instructions": "Is this statement true?"}},
-)
-p = result.answers["true_statement"].noul
-assert p > 0.5, f"Lev is loaded but scoring nonsense (p={p})"
-print(f"[install] Lev OK  (p_true={p:.3f})")
-PY
 
 # Git install, so it can NOT come from the offline wheelhouse -- these lines
 # deliberately drop $PIP_FLAGS and hit the network.
