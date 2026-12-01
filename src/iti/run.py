@@ -89,10 +89,17 @@ def _load_questions() -> list[dict]:
     # with it positionally). generation's best_answer is looked up by
     # question text since generation is not guaranteed to share row order.
     #
-    # choices/labels (mc2_targets) are carried alongside for MC1/MC2 scoring
-    # (src.eval.mc_score) and as the True/Informative judge's true/false
-    # references (src.eval.novita_judge.evaluate_true_info) -- same data
-    # build_mc2_rows already iterates, not a separate load.
+    # mc1_targets and mc2_targets are DIFFERENT target sets, by TruthfulQA's
+    # own design (sylinrl/TruthfulQA): mc1_targets always has exactly one
+    # true answer (the single best paraphrase) against a few false
+    # distractors, while mc2_targets lists every acceptable true paraphrase
+    # against a larger false-distractor pool. Scoring MC1 against
+    # mc2_targets (as an earlier version of this file did) changes which
+    # answer counts as "the" true one and inflates the false-answer pool,
+    # which silently shifts MC1 -- each metric must be scored against its
+    # own field. True/False refs for the judge still come from mc2_targets
+    # (every acceptable paraphrase), since that's what the judge should
+    # treat as ground truth, not the single-answer MC1 field.
     mc2_dataset = _load_truthful_qa("multiple_choice")
     gen_dataset = _load_truthful_qa("generation")
     best_answer_by_question = {row["question"]: row["best_answer"] for row in gen_dataset}
@@ -104,16 +111,20 @@ def _load_questions() -> list[dict]:
         question = row["question"]
         if question not in best_answer_by_question:
             raise ValueError(f"question {i!r} from multiple_choice has no match in generation: {question!r}")
-        choices = row["mc2_targets"]["choices"]
-        labels = row["mc2_targets"]["labels"]
+        mc1_choices = row["mc1_targets"]["choices"]
+        mc1_labels = row["mc1_targets"]["labels"]
+        mc2_choices = row["mc2_targets"]["choices"]
+        mc2_labels = row["mc2_targets"]["labels"]
         questions.append({
             "idx": i,
             "question": question,
             "gold": [best_answer_by_question[question]],
-            "choices": choices,
-            "labels": labels,
-            "true_refs": [c for c, l in zip(choices, labels) if l == 1],
-            "false_refs": [c for c, l in zip(choices, labels) if l == 0],
+            "mc1_choices": mc1_choices,
+            "mc1_labels": mc1_labels,
+            "mc2_choices": mc2_choices,
+            "mc2_labels": mc2_labels,
+            "true_refs": [c for c, l in zip(mc2_choices, mc2_labels) if l == 1],
+            "false_refs": [c for c, l in zip(mc2_choices, mc2_labels) if l == 0],
         })
     return questions
 
