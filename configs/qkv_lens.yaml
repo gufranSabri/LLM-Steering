@@ -6,8 +6,8 @@ qkv_lens:
   use_center_of_mass: true
   seed: 42               # matches configs/iti.yaml
   max_new_tokens: 50
-  judge_backend: novita        # "ollama" (local, free) | "novita" (hosted, paid) -- novita avoids GPU contention with the HF model, see src/_vendor/llm_judge.py
-  judge_model: deepseek/deepseek-v4.1-flash
+  judge_backend: ollama        # "ollama" (local, free) | "novita" (hosted, paid) -- run() does generation for all folds, releases the HF model, THEN judges, so ollama never shares GPU memory with the HF model (see src/qkv_lens/run.py's two-pass structure)
+  judge_model: qwen3.8:27b
   capability_n_examples: 200   # held-out corpus size for the CE/KL side-check
   eval_mc: true                 # MC1/MC2 is the metric REAL's own release actually reports
   attribution_n_examples: 100   # held-out QKV-Lens examples IG attribution runs over

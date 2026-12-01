@@ -13,10 +13,12 @@
 
 from __future__ import annotations
 
+import gc
 import json
 from pathlib import Path
 
 import numpy as np
+import torch
 
 from src._vendor.logger import get_logger, log_stage, setup_logging
 from src._vendor.seed import seed_everything
@@ -170,10 +172,14 @@ def _steer_fold(llm: SteeringLLM, questions, test_idxs, qkv_lens_cfg, responses_
     return rows
 
 
-def _run_fold(
+def _generate_fold(
     llm: SteeringLLM, questions, fold_idxs, fold_i: int, mc2_batch, tuning_batch, cfg, qkv_lens_cfg, out_dir: Path,
     capability_texts: list[str] | None, capability_corpus: str | None,
-) -> dict:
+) -> tuple[list[dict], dict]:
+    # Everything that needs the HF model: LOCATE/DIRECTION/STEER (generation)
+    # and MC1/MC2 + CE/KL (both score log-likelihoods under the model). Ollama
+    # judging is NOT done here -- see _judge_fold -- so the HF model can be
+    # released before Ollama ever needs the GPU (see run()).
     log_stage(log, f"FOLD {fold_i} / {qkv_lens_cfg.num_fold - 1}")
     train_set_idxs, val_set_idxs, test_idxs = _split_fold(questions, fold_idxs, fold_i, qkv_lens_cfg)
     log.info(f"split: {len(train_set_idxs)} train, {len(val_set_idxs)} val, {len(test_idxs)} test questions")
@@ -200,16 +206,7 @@ def _run_fold(
         row["true_refs"] = q["true_refs"]
         row["false_refs"] = q["false_refs"]
 
-    log.info(f"EVAL: judging {len(rows)} responses (hallucination rate, True/Informative)")
-    # evaluate_rows mutates each row in place with score/label fields.
-    metrics = evaluate_rows(
-        rows, model_name=qkv_lens_cfg.judge_model, cache_path=out_dir / "judge_cache.jsonl", backend=qkv_lens_cfg.judge_backend
-    )
-    true_info_metrics = evaluate_true_info(
-        rows, model_name=qkv_lens_cfg.judge_model, cache_path=out_dir / "judge_cache_true_info.jsonl", backend=qkv_lens_cfg.judge_backend
-    )
-
-    metrics.update(true_info_metrics)
+    metrics: dict = {"n": len(rows)}
 
     if qkv_lens_cfg.eval_mc:
         log.info(f"EVAL: scoring MC1/MC2 on {len(test_questions)} questions (unsteered + steered)")
@@ -235,6 +232,25 @@ def _run_fold(
         log.info("EVAL: capability check (CE/KL) skipped (qkv_lens.eval_capability=false)")
         metrics["ce_unsteered"] = metrics["ce_steered"] = metrics["kl"] = None
         metrics["capability_corpus"] = None
+
+    log.info(f"fold {fold_i} generation done: {len(rows)} responses")
+    return rows, metrics
+
+
+def _judge_fold(rows: list[dict], fold_i: int, qkv_lens_cfg, out_dir: Path, metrics: dict) -> dict:
+    # Ollama/Novita judging only -- no HF model needed, see _generate_fold.
+    # Mutates and returns the SAME metrics dict _generate_fold produced, so
+    # the fold's full metrics (generation + judging) end up in one place.
+    log.info(f"EVAL: judging {len(rows)} responses (hallucination rate, True/Informative)")
+    # evaluate_rows mutates each row in place with score/label fields.
+    judge_metrics = evaluate_rows(
+        rows, model_name=qkv_lens_cfg.judge_model, cache_path=out_dir / "judge_cache.jsonl", backend=qkv_lens_cfg.judge_backend
+    )
+    true_info_metrics = evaluate_true_info(
+        rows, model_name=qkv_lens_cfg.judge_model, cache_path=out_dir / "judge_cache_true_info.jsonl", backend=qkv_lens_cfg.judge_backend
+    )
+    metrics.update(judge_metrics)
+    metrics.update(true_info_metrics)
 
     _write_rows(out_dir / f"fold_{fold_i}_responses.jsonl", rows)
     log.info(
@@ -278,12 +294,31 @@ def run(cfg, qkv_lens_cfg, run_name: str, cache_dir: str) -> None:
         capability_texts, capability_corpus = None, None
 
     fold_idxs = np.array_split(np.arange(len(questions)), qkv_lens_cfg.num_fold)
-    fold_metrics = [
-        _run_fold(
+
+    # Pass 1: generation + MC/capability eval for every fold, HF model
+    # resident. Pass 2: Ollama/Novita judging for every fold, HF model gone
+    # -- so the judge backend and the HF model are never co-resident on the
+    # GPU (see src/_vendor/llm_judge.py's _ollama_ensure_serving).
+    log_stage(log, "GENERATION (all folds)")
+    fold_rows, fold_metrics = [], []
+    for fold_i in range(qkv_lens_cfg.num_fold):
+        rows, metrics = _generate_fold(
             llm, questions, fold_idxs, fold_i, mc2_batch, tuning_batch, cfg, qkv_lens_cfg, out_dir,
             capability_texts, capability_corpus,
         )
-        for fold_i in range(qkv_lens_cfg.num_fold)
+        fold_rows.append(rows)
+        fold_metrics.append(metrics)
+
+    log_stage(log, "releasing HF model before judging")
+    del llm
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+    log_stage(log, "JUDGING (all folds)")
+    fold_metrics = [
+        _judge_fold(rows, fold_i, qkv_lens_cfg, out_dir, metrics)
+        for fold_i, (rows, metrics) in enumerate(zip(fold_rows, fold_metrics))
     ]
 
     def _avg(key: str) -> float | None:

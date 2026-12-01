@@ -22,15 +22,13 @@ virtualenv --no-download $SLURM_TMPDIR/env
 source $SLURM_TMPDIR/env/bin/activate
 
 # HF_TOKEN must already be set in your environment -- never hardcode a token here.
-# NOVITA_API_KEY must be in .env (repo root) or already exported -- see
-# src/_vendor/llm_judge.py; the judge_backend=novita runs below need it.
 export PYTHONDONTWRITEBYTECODE=1
 export HF_HUB_DISABLE_XET=1
 export TF_CPP_MIN_LOG_LEVEL=3
 export HF_HOME=/home/ahmedubc/scratch/hf_cache
 export PYTHONPATH="$PWD:${PYTHONPATH:-}"
 
-bash scripts/install.sh #--bleurt
+bash scripts/install.sh --ollama #--bleurt
 
 if ! python -c "
 import sys, torch
@@ -44,9 +42,14 @@ fi
 
 
 
+# Qwen2.5-7B-Instruct: we already have a QKV-Lens detector trained for it
+# (detectors/qwen2.5_7b_instruct_truthfulqa) and both MC1/MC2 and True*Info
+# baselines to compare against for this variant, unlike the base model.
+export DATASET_CONFIG=configs/datasets/truthfulqa/qwen2.5_7b_instruct.yaml
+
 # ITI baseline (main branch) -- run first so qkv_lens has something to
 # compare against.
-bash scripts/iti.sh iti
+bash scripts/iti.sh iti_qwen_instruct
 
 # qkv_lens, one branch per LOCATE variant (4a: attribution replaces the
 # probe outright, 4b: attribution as a candidate prior + probe tie-break).
@@ -54,9 +57,9 @@ bash scripts/iti.sh iti
 # (run.py/direction.py/config) is identical, so the same script works for
 # both once checked out.
 git checkout qkv-lens-4a
-bash scripts/qkv_lens.sh qkv_lens_4a
+bash scripts/qkv_lens.sh qkv_lens_4a_qwen_instruct
 
 git checkout qkv-lens-4b
-bash scripts/qkv_lens.sh qkv_lens_4b
+bash scripts/qkv_lens.sh qkv_lens_4b_qwen_instruct
 
 git checkout main
