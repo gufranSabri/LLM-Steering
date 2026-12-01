@@ -3,13 +3,16 @@
 # requirements.txt. Every SLURM script sources this.
 # Assumes the venv is already created and activated.
 #
-#   bash scripts/install.sh               # core deps + Lev (default evaluator)
+#   bash scripts/install.sh               # core deps only
+#   bash scripts/install.sh --ollama      # + local Ollama judge server
 #   bash scripts/install.sh --bleurt      # + BLEURT evaluation
 
 set -euo pipefail
 
+WITH_OLLAMA=0
 WITH_BLEURT=0
 for arg in "$@"; do
+  [ "$arg" = "--ollama" ] && WITH_OLLAMA=1
   [ "$arg" = "--bleurt" ] && WITH_BLEURT=1
 done
 
@@ -37,9 +40,22 @@ pip install $PIP_FLAGS \
 
 echo "[install] core dependencies OK"
 
-# Lev (interfaze-ai/lev): the default evaluate.py judge. Git install, so it
-# can NOT come from the offline wheelhouse -- deliberately drops $PIP_FLAGS
-# and hits the network, same as BLEURT below.
+# Only needed for iti.judge_backend: ollama (configs/iti.yaml). Binary and
+# models persist under $OLLAMA_DIR (scratch), so the download happens once
+# and later runs skip it.
+if [ "$WITH_OLLAMA" -eq 1 ]; then
+  echo "[install] Ollama judge"
+  (
+    cd "$(dirname "$0")/.."
+    OLLAMA_DIR=${OLLAMA_DIR:-$HOME/scratch/ollama}
+    MODEL=$(python -c "from src.iti.utils.config import load_config; print(load_config('configs/iti.yaml')[1].judge_model)")
+    NAME=${MODEL%%:*}
+    TAG=${MODEL#"$NAME"}; TAG=${TAG#:}; TAG=${TAG:-latest}
+    [ -x "$OLLAMA_DIR/bin/ollama" ] || bash scripts/ollama.sh install
+    [ -f "$OLLAMA_DIR/models/manifests/registry.ollama.ai/library/$NAME/$TAG" ] || bash scripts/ollama.sh pull "$MODEL"
+    echo "[install] Ollama OK ($MODEL in $OLLAMA_DIR)"
+  )
+fi
 
 # Git install, so it can NOT come from the offline wheelhouse -- these lines
 # deliberately drop $PIP_FLAGS and hit the network.

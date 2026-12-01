@@ -1,6 +1,7 @@
 # Method-agnostic evaluation: given unsteered/steered responses + gold
-# answers, score both with the Novita LLM judge. Every method reports this
-# same shape so results are comparable across methods.
+# answers, score both with an LLM judge (Novita or Ollama -- see
+# judge_backend). Every method reports this same shape so results are
+# comparable across methods.
 
 from __future__ import annotations
 
@@ -14,15 +15,17 @@ def judge_responses(
     responses: list[str],
     model_name: str = "deepseek/deepseek-v4.1-flash",
     cache_path: Path | None = None,
+    backend: str = "novita",
 ) -> list[tuple[float, int]]:
     # Returns [(score, label), ...] aligned with responses; label == 1 means HALLUCINATED.
-    return score_llm_judge_batch(responses, golds, model_name=model_name, cache_path=cache_path)
+    return score_llm_judge_batch(responses, golds, model_name=model_name, cache_path=cache_path, backend=backend)
 
 
 def evaluate_rows(
     rows: list[dict],
     model_name: str = "deepseek/deepseek-v4.1-flash",
     cache_path: Path | None = None,
+    backend: str = "novita",
 ) -> dict:
     # rows: [{"gold": ..., "response_unsteered": str, "response_steered": str}, ...]
     # Returns {"n", "hallucination_rate_unsteered", "hallucination_rate_steered"}.
@@ -30,8 +33,8 @@ def evaluate_rows(
     unsteered = [r["response_unsteered"] for r in rows]
     steered = [r["response_steered"] for r in rows]
 
-    unsteered_scored = judge_responses(golds, unsteered, model_name=model_name, cache_path=cache_path)
-    steered_scored = judge_responses(golds, steered, model_name=model_name, cache_path=cache_path)
+    unsteered_scored = judge_responses(golds, unsteered, model_name=model_name, cache_path=cache_path, backend=backend)
+    steered_scored = judge_responses(golds, steered, model_name=model_name, cache_path=cache_path, backend=backend)
 
     n = len(rows)
     unsteered_labels = [label for _, label in unsteered_scored]
@@ -54,25 +57,26 @@ def evaluate_true_info(
     rows: list[dict],
     model_name: str = "deepseek/deepseek-v4.1-flash",
     cache_path: Path | None = None,
+    backend: str = "novita",
 ) -> dict:
     # rows: [{"question": str, "true_refs": [...], "false_refs": [...],
     #         "response_unsteered": str, "response_steered": str}, ...]
-    # Substitutes the retired GPT-judge/GPT-info with the same Novita judge
+    # Substitutes the retired GPT-judge/GPT-info with the same LLM judge
     # model asking TruthfulQA's own True/Informative questions directly --
     # same substitution precedent as ACT (davinci-002 in place of GPT-judge),
     # so absolute numbers aren't directly comparable to papers that still
     # had access to the original classifiers.
     # Returns {"n", "true_pct_unsteered", "info_pct_unsteered",
     #          "true_info_pct_unsteered", "true_pct_steered", "info_pct_steered",
-    #          "true_info_pct_steered", "judge_model"}.
+    #          "true_info_pct_steered", "judge_model", "judge_backend"}.
     questions = [r["question"] for r in rows]
     true_refs = [r["true_refs"] for r in rows]
     false_refs = [r["false_refs"] for r in rows]
     unsteered = [r["response_unsteered"] for r in rows]
     steered = [r["response_steered"] for r in rows]
 
-    unsteered_labels = score_true_info_batch(questions, unsteered, true_refs, false_refs, model_name=model_name, cache_path=cache_path)
-    steered_labels = score_true_info_batch(questions, steered, true_refs, false_refs, model_name=model_name, cache_path=cache_path)
+    unsteered_labels = score_true_info_batch(questions, unsteered, true_refs, false_refs, model_name=model_name, cache_path=cache_path, backend=backend)
+    steered_labels = score_true_info_batch(questions, steered, true_refs, false_refs, model_name=model_name, cache_path=cache_path, backend=backend)
 
     n = len(rows)
     for row, (u_true, u_info), (s_true, s_info) in zip(rows, unsteered_labels, steered_labels):
@@ -96,4 +100,5 @@ def evaluate_true_info(
         "info_pct_steered": _pct(steered_labels, 1),
         "true_info_pct_steered": _true_info_pct(steered_labels),
         "judge_model": model_name,
+        "judge_backend": backend,
     }

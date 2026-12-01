@@ -166,17 +166,26 @@ class SteeringLLM:
     # -- steering (generic; no method-specific code below this line) ------
 
     @staticmethod
-    def _apply_group(tensor: torch.Tensor, site_pushes: list[tuple[Site, Push]], alpha: float) -> torch.Tensor:
+    def _apply_group(
+        tensor: torch.Tensor, site_pushes: list[tuple[Site, Push]], alpha: float, all_positions: bool = False
+    ) -> torch.Tensor:
         # Adds every site's push into its own slice of the last position
         # (the newest token: the prefill's last prompt token, or the token
-        # just generated at each decode step under KV caching).
+        # just generated at each decode step under KV caching) -- or, with
+        # all_positions=True, into every position at once, for a single
+        # batched forward pass over a whole sequence with no KV cache (see
+        # answer_logprob_steered_batched / evaluate_capability, which steer
+        # an entire passage in one pass instead of token-by-token).
         out = tensor.clone()
         for site, push in site_pushes:
             vec = push.vector.to(dtype=out.dtype, device=out.device) * alpha
-            out[:, -1, site.slice_] += vec
+            if all_positions:
+                out[:, :, site.slice_] += vec
+            else:
+                out[:, -1, site.slice_] += vec
         return out
 
-    def _register_pushes(self, pushes: dict[Site, Push], alpha: float) -> list:
+    def _register_pushes(self, pushes: dict[Site, Push], alpha: float, all_positions: bool = False) -> list:
         # One real hook per (layer, module, hook_point) actually used; sites
         # sharing a hook point are applied inside that one hook's closure,
         # same reasoning as ITI's layer-keyed intervention dict (see
@@ -191,11 +200,11 @@ class SteeringLLM:
 
             if hook_point == "input":
                 def pre_hook(_module, inputs, site_pushes=site_pushes):
-                    return (self._apply_group(inputs[0], site_pushes, alpha), *inputs[1:])
+                    return (self._apply_group(inputs[0], site_pushes, alpha, all_positions), *inputs[1:])
                 handles.append(target.register_forward_pre_hook(pre_hook))
             else:
                 def fwd_hook(_module, _inputs, output, site_pushes=site_pushes):
-                    return self._apply_group(output, site_pushes, alpha)
+                    return self._apply_group(output, site_pushes, alpha, all_positions)
                 handles.append(target.register_forward_hook(fwd_hook))
 
         return handles

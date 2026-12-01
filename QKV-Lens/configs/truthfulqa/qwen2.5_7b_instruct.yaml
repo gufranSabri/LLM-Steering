@@ -1,0 +1,14 @@
+# truthfulqa x Qwen/Qwen2.5-7B-Instruct   [QKV-Steer setting]
+# geometry: L=28  n_heads=28 n_kv_heads=4 head_dim=128 -> D_q=3584 D_kv=512
+# GQA: num_heads=28 does NOT divide D_kv=512 (512 % 28 != 0), so n_segments
+# uses num_kv_heads=4 instead (divides both D_q=3584 and D_kv=512 evenly).
+llm:
+  name: Qwen/Qwen2.5-7B-Instruct
+  alias: qwen2.5_7b_instruct
+
+extract:
+  n_segments: 4  # = num_kv_heads (GQA)
+
+dataset:
+  name: truthfulqa
+  n_samples: 817

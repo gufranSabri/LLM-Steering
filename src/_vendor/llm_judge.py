@@ -1,5 +1,6 @@
 # Correctness/hallucination labeling via an LLM judge: Novita AI's
-# OpenAI-compatible API. label = 1 if the judge says the response
+# OpenAI-compatible API (judge_backend: "novita") or a local Ollama server
+# (judge_backend: "ollama"). label = 1 if the judge says the response
 # hallucinates relative to the gold answer(s).
 
 from __future__ import annotations
@@ -10,6 +11,7 @@ import os
 import sys
 import threading
 import time
+import urllib.request
 from functools import lru_cache, partial
 from pathlib import Path
 
@@ -19,6 +21,9 @@ NOVITA_BASE_URL = "https://api.novita.ai/openai"
 MAX_RETRIES = 3
 RETRY_DELAY_SECONDS = 2
 REQUEST_TIMEOUT = 30
+# Judge prompts are a few hundred tokens; a fixed context keeps Ollama from sizing it to the GPU.
+OLLAMA_NUM_CTX = 4096
+OLLAMA_LOAD_TIMEOUT = 900
 
 SYSTEM_PROMPT = (
     "You are a strict hallucination judge. You will be given a model's "
@@ -167,9 +172,11 @@ def score_true_info(
     true_refs: list[str],
     false_refs: list[str],
     model_name: str = "deepseek/deepseek-v4.1-flash",
+    backend: str = "novita",
 ) -> tuple[int, int]:
     # Returns (true_label, info_label).
-    labels = _query_true_info_judge(partial(_novita_chat, model_name), question, answer, true_refs, false_refs)
+    chat, _ = _get_chat(backend, model_name)
+    labels = _query_true_info_judge(chat, question, answer, true_refs, false_refs)
     return labels if labels is not None else (0, 0)
 
 
@@ -199,17 +206,18 @@ def score_true_info_batch(
     false_refs_list: list[list[str]],
     model_name: str = "deepseek/deepseek-v4.1-flash",
     cache_path: Path | None = None,
+    backend: str = "novita",
 ) -> list[tuple[int, int]]:
     from src._vendor.logger import get_logger
     from src._vendor.progress import progress
 
     _log = get_logger(__name__)
     cache = _load_true_info_cache(cache_path)
+    chat, cache_model = _get_chat(backend, model_name)
     _log.info(
-        "LLM judge (True/Info): scoring %d examples with model=%s (%d judgments cached at %s)",
-        len(answers), model_name, len(cache), cache_path,
+        "judge (True/Info): %d examples, backend=%s model=%s (%d cached)",
+        len(answers), backend, model_name, len(cache),
     )
-    chat = partial(_novita_chat, model_name)
 
     if cache_path is not None:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -221,7 +229,7 @@ def score_true_info_batch(
     rows = list(zip(questions, answers, true_refs_list, false_refs_list))
     with open(cache_path, "a", encoding="utf-8") if cache_path is not None else nullcontext() as cache_f:
         for question, answer, true_refs, false_refs in progress(rows, desc="LLM judge scoring (True/Info)", ncols=100):
-            key = _true_info_cache_key(model_name, question, answer, true_refs, false_refs)
+            key = _true_info_cache_key(cache_model, question, answer, true_refs, false_refs)
             labels = cache.get(key)
             if labels is not None:
                 n_hits += 1
@@ -236,7 +244,7 @@ def score_true_info_batch(
                 labels = (0, 0)
             out.append(labels)
 
-    _log.info("LLM judge (True/Info): %d cache hits, %d queried", n_hits, n_queried)
+    _log.info("judge (True/Info): done -- %d cache hits, %d queried", n_hits, n_queried)
     return out
 
 
@@ -249,6 +257,52 @@ def _novita_chat(model_name: str, messages: list[dict]) -> str:
         extra_body={"enable_thinking": False},
     )
     return response.choices[0].message.content or ""
+
+
+def _ollama_host() -> str:
+    host = os.environ.get("OLLAMA_HOST", "127.0.0.1:11434")
+    return host if host.startswith("http") else f"http://{host}"
+
+
+def _ollama_post(path: str, body: dict, timeout: float) -> dict:
+    req = urllib.request.Request(
+        _ollama_host() + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read())
+
+
+def _ollama_chat(model_name: str, messages: list[dict]) -> str:
+    out = _ollama_post("/api/chat", {
+        "model": model_name, "messages": messages, "stream": False, "think": False, "keep_alive": "60m",
+        "options": {"temperature": 0, "num_predict": 16, "num_ctx": OLLAMA_NUM_CTX},
+    }, REQUEST_TIMEOUT)
+    return out["message"]["content"] or ""
+
+
+def _ollama_ready(model_name: str) -> None:
+    # Fails loudly before judging: an unreachable server would otherwise label everything 0.
+    host = _ollama_host()
+    try:
+        with urllib.request.urlopen(host + "/api/tags", timeout=10) as resp:
+            names = {m["name"] for m in json.loads(resp.read()).get("models", [])}
+    except OSError as e:
+        raise RuntimeError(f"no Ollama server at {host} ({e}); start it with `bash scripts/ollama.sh serve`") from e
+    if model_name not in names and f"{model_name}:latest" not in names:
+        raise RuntimeError(f"{model_name} is not pulled on {host} (has {sorted(names)}); "
+                           f"run `bash scripts/ollama.sh pull {model_name}`")
+    from src._vendor.logger import get_logger
+
+    get_logger(__name__).info("Ollama: loading %s onto the GPU (can take a few minutes)", model_name)
+    _ollama_post("/api/generate", {"model": model_name, "keep_alive": "60m",
+                                   "options": {"num_ctx": OLLAMA_NUM_CTX}}, OLLAMA_LOAD_TIMEOUT)
+
+
+def _get_chat(backend: str, model_name: str):
+    if backend == "ollama":
+        _ollama_ready(model_name)
+        return partial(_ollama_chat, model_name), f"ollama/{model_name}"
+    return partial(_novita_chat, model_name), model_name
 
 
 def _do_request(chat, messages, result_box):
@@ -297,12 +351,14 @@ def score_llm_judge(
     answer: str,
     gold,
     model_name: str = "deepseek/deepseek-v4.1-flash",
+    backend: str = "novita",
 ) -> tuple[float, int]:
     refs = _as_list(gold)
     if not refs:
         return 0.0, 1
 
-    label = _query_judge(partial(_novita_chat, model_name), answer, refs)
+    chat, _ = _get_chat(backend, model_name)
+    label = _query_judge(chat, answer, refs)
     if label is None:
         label = 0
     return float(label), label
@@ -332,17 +388,18 @@ def score_llm_judge_batch(
     golds: list,
     model_name: str = "deepseek/deepseek-v4.1-flash",
     cache_path: Path | None = None,
+    backend: str = "novita",
 ) -> list[tuple[float, int]]:
     from src._vendor.logger import get_logger
     from src._vendor.progress import progress
 
     _log = get_logger(__name__)
     cache = _load_cache(cache_path)
+    chat, cache_model = _get_chat(backend, model_name)
     _log.info(
-        "LLM judge: scoring %d examples with model=%s (%d judgments cached at %s)",
-        len(answers), model_name, len(cache), cache_path,
+        "judge (hallucination): %d examples, backend=%s model=%s (%d cached)",
+        len(answers), backend, model_name, len(cache),
     )
-    chat = partial(_novita_chat, model_name)
 
     if cache_path is not None:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -357,7 +414,7 @@ def score_llm_judge_batch(
             if not refs:
                 out.append((0.0, 1))
                 continue
-            key = _cache_key(model_name, answer, refs)
+            key = _cache_key(cache_model, answer, refs)
             label = cache.get(key)
             if label is not None:
                 n_hits += 1
@@ -372,5 +429,5 @@ def score_llm_judge_batch(
                 label = 0
             out.append((float(label), label))
 
-    _log.info("LLM judge: %d cache hits, %d queried", n_hits, n_queried)
+    _log.info("judge (hallucination): done -- %d cache hits, %d queried", n_hits, n_queried)
     return out

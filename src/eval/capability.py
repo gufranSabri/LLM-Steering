@@ -38,21 +38,17 @@ def load_capability_corpus(n_examples: int, seed: int) -> tuple[list[str], str]:
 
 
 def _next_token_logits(llm, input_ids: torch.Tensor, pushes: dict[Site, Push] | None, alpha: float) -> torch.Tensor:
-    # Fed one token at a time (KV cache) so hooks (if any) see each position
-    # as the "last position" in turn -- the same convention _apply_group
-    # uses for every generated token during generation, instead of only
-    # perturbing the final position of one batched forward pass. Returns
-    # (1, seq - 1, vocab): the logits predicting input_ids[:, 1:].
-    handles = llm._register_pushes(pushes, alpha) if pushes else []
+    # One batched forward pass over the whole sequence (causal masking
+    # already guarantees position t's logits only depend on positions <= t,
+    # same as token-by-token decoding would, just computed in parallel) --
+    # with all_positions=True so the push lands on every position at once
+    # instead of only the last one (_apply_group's default, correct for
+    # live generation but not for scoring a whole passage in one pass).
+    # Returns (1, seq - 1, vocab): the logits predicting input_ids[:, 1:].
+    handles = llm._register_pushes(pushes, alpha, all_positions=True) if pushes else []
     try:
-        out = llm.model(input_ids[:, :1], use_cache=True)
-        past = out.past_key_values
-        all_logits = [out.logits[:, -1]]
-        for t in range(1, input_ids.shape[-1] - 1):
-            out = llm.model(input_ids[:, t : t + 1], past_key_values=past, use_cache=True)
-            past = out.past_key_values
-            all_logits.append(out.logits[:, -1])
-        return torch.stack(all_logits, dim=1)  # (1, seq - 1, vocab)
+        out = llm.model(input_ids, use_cache=False)
+        return out.logits[:, :-1]
     finally:
         llm._remove_hooks(handles)
 

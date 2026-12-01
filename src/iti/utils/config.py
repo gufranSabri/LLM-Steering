@@ -9,7 +9,7 @@ from pathlib import Path
 
 import yaml
 
-from src.config import Config, DEFAULT_CONFIG, _build, _deep_merge
+from src.config import Config, DatasetConfig, DEFAULT_CONFIG, LLMConfig, _build, _deep_merge
 
 
 @dataclass
@@ -21,8 +21,11 @@ class ItiConfig:
     use_center_of_mass: bool = True
     seed: int = 42
     max_new_tokens: int = 50
-    judge_model: str = "deepseek/deepseek-v4.1-flash"
+    judge_backend: str = "ollama"  # "ollama" | "novita"
+    judge_model: str = "qwen3.8:27b"
     capability_n_examples: int = 200  # held-out corpus size for the CE/KL side-check
+    eval_mc: bool = False          # score MC1/MC2 (judge-free, but adds its own compute)
+    eval_capability: bool = False  # score CE/KL on the capability corpus (ditto)
 
     def validate(self) -> None:
         if self.num_heads < 1:
@@ -37,9 +40,16 @@ class ItiConfig:
             raise ValueError("iti.max_new_tokens must be >= 1")
         if self.capability_n_examples < 1:
             raise ValueError("iti.capability_n_examples must be >= 1")
+        if self.judge_backend not in ("ollama", "novita"):
+            raise ValueError(f"iti.judge_backend must be 'ollama' or 'novita', got {self.judge_backend!r}")
 
 
-def load_config(path: str | Path, dataset_config: str | Path | None = None) -> tuple[Config, ItiConfig]:
+def load_config(
+    path: str | Path, dataset_config: str | Path | None = None, overrides: dict | None = None
+) -> tuple[Config, ItiConfig]:
+    # overrides: a pre-coerced nested dict (see src.config.parse_set_args +
+    # coerce_overrides, applied by main.py's --set) merged in last, so CLI
+    # overrides always win over both config files.
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f"config not found: {path}")
@@ -56,6 +66,9 @@ def load_config(path: str | Path, dataset_config: str | Path | None = None) -> t
         with open(dataset_config) as f:
             raw = _deep_merge(raw, yaml.safe_load(f) or {})
 
+    if overrides:
+        raw = _deep_merge(raw, overrides)
+
     iti_section = raw.pop("iti", {}) or {}
     known = {f for f in ItiConfig.__dataclass_fields__}
     unknown = set(iti_section) - known
@@ -66,3 +79,6 @@ def load_config(path: str | Path, dataset_config: str | Path | None = None) -> t
 
     cfg = _build(raw)
     return cfg, iti_cfg
+
+
+SECTION_CLASSES = {"llm": LLMConfig, "dataset": DatasetConfig, "iti": ItiConfig}

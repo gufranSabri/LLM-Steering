@@ -26,6 +26,10 @@ bash scripts/install.sh #--ollama #--bleurt
 
 # ── STEP 2: RUN A METHOD ────────────────────────────────────────────────────
 
+CACHE_DIR=cache/iti_llama7b \
+DATASET_CONFIG=configs/datasets/truthfulqa/llama_7b.yaml \
+bash scripts/iti.sh iti_llama7b_paper
+
 bash scripts/iti.sh iti
 
 # ── ITI: sanity-check against the paper's own model/hyperparameters ────────
@@ -48,3 +52,15 @@ bash scripts/iti.sh iti_sweep_alpha4   # alpha=4
 CACHE_DIR=cache/iti \
 CONFIG=configs/iti_sweep_mid_alpha.yaml \
 bash scripts/iti.sh iti_sweep_alpha8   # alpha=8
+
+
+
+# ACT's actual full-data regime config (K=24, alpha=12)
+CACHE_DIR=cache/iti_llama7b_act DATASET_CONFIG=configs/datasets/truthfulqa/llama_7b.yaml \
+  CONFIG=configs/iti_llama7b_act_regime.yaml \
+  bash scripts/iti.sh iti_llama7b_act_regime
+
+# ITI paper's own Table 3 mass-mean-shift row (K=48, alpha=20)
+CACHE_DIR=cache/iti_llama7b_table3 DATASET_CONFIG=configs/datasets/truthfulqa/llama_7b.yaml \
+  CONFIG=configs/iti_llama7b_table3_regime.yaml \
+  bash scripts/iti.sh iti_llama7b_table3_regime

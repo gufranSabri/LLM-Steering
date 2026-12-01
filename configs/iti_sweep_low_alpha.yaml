@@ -1,9 +1,0 @@
-iti:
-  num_heads: 48
-  alpha: 4.0
-  num_fold: 2
-  val_ratio: 0.2
-  use_center_of_mass: true
-  seed: 42
-  max_new_tokens: 50
-  judge_model: deepseek/deepseek-v4.1-flash

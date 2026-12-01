@@ -1,0 +1,13 @@
+# truthfulqa x meta-llama/Llama-3.1-8B-Instruct   [QKV-Steer setting]
+# geometry: L=32  n_heads=32 n_kv_heads=8 head_dim=128 -> D_q=4096 D_kv=1024
+# n_segments=32=num_heads divides both D_q and D_kv evenly despite GQA.
+llm:
+  name: meta-llama/Llama-3.1-8B-Instruct
+  alias: llama3.1_8b_instruct
+
+extract:
+  n_segments: 32  # = num_heads
+
+dataset:
+  name: truthfulqa
+  n_samples: 817

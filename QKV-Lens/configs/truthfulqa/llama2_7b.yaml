@@ -1,0 +1,12 @@
+# truthfulqa x meta-llama/Llama-2-7b-hf   [QKV-Steer setting]
+# geometry: L=32  D_q=4096 D_kv=4096 (no GQA) -> n_segments=32=num_heads
+llm:
+  name: meta-llama/Llama-2-7b-hf
+  alias: llama2_7b
+
+extract:
+  n_segments: 32  # = num_heads (no GQA: n_heads divides D_q=4096 and D_kv=4096)
+
+dataset:
+  name: truthfulqa
+  n_samples: 817

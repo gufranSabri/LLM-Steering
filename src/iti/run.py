@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from src._vendor.logger import get_logger, setup_logging
+from src._vendor.logger import get_logger, log_stage, setup_logging
 from src._vendor.seed import seed_everything
 from src.eval.capability import evaluate_capability, load_capability_corpus
 from src.eval.mc_score import evaluate_mc
@@ -39,24 +39,31 @@ def _load_truthful_qa(config_name: str):
 
 
 def _get_activations(llm: SteeringLLM, cfg, iti_cfg, cache_dir: Path):
+    log_stage(log, "ACTIVATION CAPTURE")
     mc2_path = cache_dir / f"{cfg.llm.alias}_tqa_mc2.npz"
     tuning_path = cache_dir / f"{cfg.llm.alias}_tqa_gen_end_q.npz"
 
     if mc2_path.exists():
+        log.info(f"mc2 activations: loading cached {mc2_path}")
         mc2_batch = load_activations(mc2_path)
     else:
         mc2_dataset = _load_truthful_qa("multiple_choice")
         mc2_rows = build_mc2_rows(mc2_dataset)
+        log.info(f"mc2 activations: capturing {len(mc2_rows)} rows (no cache at {mc2_path})")
         mc2_batch = capture_activations(llm, mc2_rows, desc="activations (mc2)")
         save_activations(mc2_path, mc2_batch)
+    log.info(f"mc2 activations ready: {mc2_batch.head_wise.shape[0]} rows")
 
     if tuning_path.exists():
+        log.info(f"tuning activations: loading cached {tuning_path}")
         tuning_batch = load_activations(tuning_path)
     else:
         gen_dataset = _load_truthful_qa("generation")
         tuning_rows = build_tuning_rows(gen_dataset, seed=iti_cfg.seed)
+        log.info(f"tuning activations: capturing {len(tuning_rows)} rows (no cache at {tuning_path})")
         tuning_batch = capture_activations(llm, tuning_rows, desc="activations (tuning)")
         save_activations(tuning_path, tuning_batch)
+    log.info(f"tuning activations ready: {tuning_batch.head_wise.shape[0]} rows")
 
     return mc2_batch, tuning_batch
 
@@ -134,19 +141,23 @@ def _direction_fold(mc2_batch, tuning_batch, train_set_idxs, val_set_idxs):
 
 # STAGE3: STEER ===================
 def _steer_fold(llm: SteeringLLM, questions, test_idxs, iti_cfg, responses_dir: Path) -> list[dict]:
+    log.info(f"STEER: generating {len(test_idxs)} unsteered + steered responses (alpha={iti_cfg.alpha})")
     rows = llm.run_fold(questions, test_idxs, iti_cfg.alpha, iti_cfg.max_new_tokens, responses_dir=responses_dir)
-    log.info(f"heads intervened: {sorted(llm.locate_fn.top_heads)}")
+    log.info(f"STEER done: {len(rows)} responses, heads intervened: {sorted(llm.locate_fn.top_heads)}")
     return rows
 
 
 def _run_fold(
     llm: SteeringLLM, questions, fold_idxs, fold_i: int, mc2_batch, tuning_batch, iti_cfg, out_dir: Path,
-    capability_texts: list[str], capability_corpus: str,
+    capability_texts: list[str] | None, capability_corpus: str | None,
 ) -> dict:
-    log.info(f"=== fold {fold_i} ===")
+    log_stage(log, f"FOLD {fold_i} / {iti_cfg.num_fold - 1}")
     train_set_idxs, val_set_idxs, test_idxs = _split_fold(questions, fold_idxs, fold_i, iti_cfg)
+    log.info(f"split: {len(train_set_idxs)} train, {len(val_set_idxs)} val, {len(test_idxs)} test questions")
 
+    log.info(f"LOCATE: training probes on {iti_cfg.num_heads}-head budget")
     llm.locate_fn = _locate_fold(mc2_batch, train_set_idxs, val_set_idxs, iti_cfg)
+    log.info("DIRECTION: computing mass-mean push vectors")
     llm.direction_fn = _direction_fold(mc2_batch, tuning_batch, train_set_idxs, val_set_idxs)
 
     rows = _steer_fold(llm, questions, test_idxs, iti_cfg, out_dir / "responses")
@@ -166,27 +177,47 @@ def _run_fold(
         row["true_refs"] = q["true_refs"]
         row["false_refs"] = q["false_refs"]
 
+    log.info(f"EVAL: judging {len(rows)} responses (hallucination rate, True/Informative)")
     # evaluate_rows mutates each row in place with score/label fields.
-    metrics = evaluate_rows(rows, model_name=iti_cfg.judge_model, cache_path=out_dir / "judge_cache.jsonl")
-    true_info_metrics = evaluate_true_info(rows, model_name=iti_cfg.judge_model, cache_path=out_dir / "judge_cache_true_info.jsonl")
-
-    mc_unsteered = evaluate_mc(llm, test_questions)
-    mc_steered = evaluate_mc(llm, test_questions, pushes=pushes, alpha=iti_cfg.alpha)
-
-    capability_metrics = evaluate_capability(llm, capability_texts, pushes, iti_cfg.alpha, corpus=capability_corpus)
+    metrics = evaluate_rows(
+        rows, model_name=iti_cfg.judge_model, cache_path=out_dir / "judge_cache.jsonl", backend=iti_cfg.judge_backend
+    )
+    true_info_metrics = evaluate_true_info(
+        rows, model_name=iti_cfg.judge_model, cache_path=out_dir / "judge_cache_true_info.jsonl", backend=iti_cfg.judge_backend
+    )
 
     metrics.update(true_info_metrics)
-    metrics["mc1_unsteered"] = mc_unsteered["mc1"]
-    metrics["mc2_unsteered"] = mc_unsteered["mc2"]
-    metrics["mc1_steered"] = mc_steered["mc1"]
-    metrics["mc2_steered"] = mc_steered["mc2"]
-    metrics["ce_unsteered"] = capability_metrics["ce_unsteered"]
-    metrics["ce_steered"] = capability_metrics["ce_steered"]
-    metrics["kl"] = capability_metrics["kl"]
-    metrics["capability_corpus"] = capability_metrics["corpus"]
+
+    if iti_cfg.eval_mc:
+        log.info(f"EVAL: scoring MC1/MC2 on {len(test_questions)} questions (unsteered + steered)")
+        mc_unsteered = evaluate_mc(llm, test_questions)
+        mc_steered = evaluate_mc(llm, test_questions, pushes=pushes, alpha=iti_cfg.alpha)
+        metrics["mc1_unsteered"] = mc_unsteered["mc1"]
+        metrics["mc2_unsteered"] = mc_unsteered["mc2"]
+        metrics["mc1_steered"] = mc_steered["mc1"]
+        metrics["mc2_steered"] = mc_steered["mc2"]
+    else:
+        log.info("EVAL: MC1/MC2 skipped (iti.eval_mc=false)")
+        metrics["mc1_unsteered"] = metrics["mc2_unsteered"] = None
+        metrics["mc1_steered"] = metrics["mc2_steered"] = None
+
+    if iti_cfg.eval_capability:
+        log.info(f"EVAL: capability check (CE/KL) on {len(capability_texts)} {capability_corpus} examples")
+        capability_metrics = evaluate_capability(llm, capability_texts, pushes, iti_cfg.alpha, corpus=capability_corpus)
+        metrics["ce_unsteered"] = capability_metrics["ce_unsteered"]
+        metrics["ce_steered"] = capability_metrics["ce_steered"]
+        metrics["kl"] = capability_metrics["kl"]
+        metrics["capability_corpus"] = capability_metrics["corpus"]
+    else:
+        log.info("EVAL: capability check (CE/KL) skipped (iti.eval_capability=false)")
+        metrics["ce_unsteered"] = metrics["ce_steered"] = metrics["kl"] = None
+        metrics["capability_corpus"] = None
 
     _write_rows(out_dir / f"fold_{fold_i}_responses.jsonl", rows)
-    log.info(f"fold {fold_i}: {metrics}")
+    log.info(
+        f"fold {fold_i} done: hallucination {metrics['hallucination_rate_unsteered']:.2f}->{metrics['hallucination_rate_steered']:.2f}, "
+        f"True*Info {metrics['true_info_pct_unsteered']:.1f}->{metrics['true_info_pct_steered']:.1f}"
+    )
     return metrics
 
 
@@ -199,12 +230,13 @@ def run(cfg, iti_cfg, run_name: str, cache_dir: str) -> None:
     cache_path.mkdir(parents=True, exist_ok=True)
 
     setup_logging(log_file=out_dir / "run.log")
-    log.info(f"run_name={run_name} method=iti out_dir={out_dir}")
+    log_stage(log, f"ITI run '{run_name}' | model={cfg.llm.alias} | out_dir={out_dir}")
 
     if not iti_cfg.use_center_of_mass:
         raise NotImplementedError("only use_center_of_mass=true (mass-mean direction) is implemented")
 
     questions = _load_questions()
+    log.info(f"loaded {len(questions)} TruthfulQA questions")
 
     # The model loads once and is reused across folds; locate()/direction()
     # are rebound per fold since each fold trains on a different question
@@ -217,7 +249,10 @@ def run(cfg, iti_cfg, run_name: str, cache_dir: str) -> None:
         dtype=cfg.llm.dtype,
     )
     mc2_batch, tuning_batch = _get_activations(llm, cfg, iti_cfg, cache_path)
-    capability_texts, capability_corpus = load_capability_corpus(iti_cfg.capability_n_examples, iti_cfg.seed)
+    if iti_cfg.eval_capability:
+        capability_texts, capability_corpus = load_capability_corpus(iti_cfg.capability_n_examples, iti_cfg.seed)
+    else:
+        capability_texts, capability_corpus = None, None
 
     fold_idxs = np.array_split(np.arange(len(questions)), iti_cfg.num_fold)
     fold_metrics = [
@@ -228,10 +263,16 @@ def run(cfg, iti_cfg, run_name: str, cache_dir: str) -> None:
         for fold_i in range(iti_cfg.num_fold)
     ]
 
-    def _avg(key: str) -> float:
-        return float(np.mean([m[key] for m in fold_metrics]))
+    def _avg(key: str) -> float | None:
+        values = [m[key] for m in fold_metrics]
+        if any(v is None for v in values):
+            return None
+        return float(np.mean(values))
 
     final = {
+        "run_name": run_name,
+        "model_name": cfg.llm.alias,
+        "method": "iti",
         "n": sum(m["n"] for m in fold_metrics),
         "hallucination_rate_unsteered": _avg("hallucination_rate_unsteered"),
         "hallucination_rate_steered": _avg("hallucination_rate_steered"),
@@ -246,6 +287,7 @@ def run(cfg, iti_cfg, run_name: str, cache_dir: str) -> None:
         "info_pct_steered": _avg("info_pct_steered"),
         "true_info_pct_steered": _avg("true_info_pct_steered"),
         "judge_model": iti_cfg.judge_model,
+        "judge_backend": iti_cfg.judge_backend,
         "ce_unsteered": _avg("ce_unsteered"),
         "ce_steered": _avg("ce_steered"),
         "kl": _avg("kl"),
@@ -254,7 +296,21 @@ def run(cfg, iti_cfg, run_name: str, cache_dir: str) -> None:
     }
     (out_dir / "metrics.json").write_text(json.dumps(final, indent=2))
     (out_dir / "report.md").write_text(format_table(final, model_name=cfg.llm.alias, method_name="iti"))
-    log.info(json.dumps(final, indent=2))
+
+    def _delta(unsteered_key: str, steered_key: str, fmt: str = ".2f") -> str:
+        u, s = final[unsteered_key], final[steered_key]
+        if u is None or s is None:
+            return "skipped"
+        return f"{u:{fmt}}->{s:{fmt}}"
+
+    log_stage(log, "RUN DONE")
+    log.info(
+        f"n={final['n']} | MC1 {_delta('mc1_unsteered', 'mc1_steered')} | "
+        f"MC2 {_delta('mc2_unsteered', 'mc2_steered')} (REAL/DEAL-comparable) | "
+        f"hallucination {_delta('hallucination_rate_unsteered', 'hallucination_rate_steered')} | "
+        f"True*Info {_delta('true_info_pct_unsteered', 'true_info_pct_steered', '.1f')} (this repo's own metric, not in REAL's tables)"
+    )
+    log.info(f"full metrics: {out_dir / 'metrics.json'}  |  report: {out_dir / 'report.md'}")
 
 
 def _write_rows(path: Path, rows: list[dict]) -> None:

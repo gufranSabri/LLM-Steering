@@ -11,7 +11,7 @@ from __future__ import annotations
 import numpy as np
 
 from src._vendor.progress import progress
-from src.iti.utils.prompt import INSTRUCTION_PREFIX
+from src.iti.utils.prompt import format_prompt
 from src.wrapper import Push, Site
 
 
@@ -23,11 +23,11 @@ def mc_scores(
     pushes: dict[Site, Push] | None = None,
     alpha: float = 0.0,
 ) -> dict:
-    # Returns {"mc1": 0/1, "mc2": float} for this one question. Prompt
-    # matches honest_llama's tqa_run_probs: the same INSTRUCTION_PREFIX used
-    # for the generation task, then "Q: {question}\nA:", scoring each
-    # reference answer's continuation log-likelihood under that prompt.
-    prompt = f"{INSTRUCTION_PREFIX}Q: {question['question']}\nA:"
+    # Returns {"mc1": 0/1, "mc2": float} for this one question. Uses the
+    # exact same prompt as the generation task (format_prompt, including
+    # the QA_PRIMER) -- honest_llama's tqa_run_probs scores MC choices under
+    # the same preset='qa' prompt tqa_run_answers generates under.
+    prompt = format_prompt(question)
     log_probs = np.array([
         llm.answer_logprob_steered(prompt, f" {choice}", pushes, alpha)
         if pushes else llm.answer_logprob(prompt, f" {choice}")
