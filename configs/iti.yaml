@@ -6,7 +6,7 @@ iti:
   use_center_of_mass: true
   seed: 42               # REAL_ICLR validate_2fold.py default --seed
   max_new_tokens: 50
-  judge_backend: ollama        # "ollama" (local, free) | "novita" (hosted, paid)
-  judge_model: qwen3.8:27b
+  judge_backend: novita        # "ollama" (local, free) | "novita" (hosted, paid) -- novita avoids GPU contention with the HF model, see src/_vendor/llm_judge.py
+  judge_model: deepseek/deepseek-v4.1-flash
   capability_n_examples: 200   # held-out corpus size for the CE/KL side-check
   eval_mc: true                 # MC1/MC2 is the metric REAL's own release actually reports
