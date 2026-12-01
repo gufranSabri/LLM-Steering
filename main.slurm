@@ -1,8 +1,8 @@
 #!/bin/bash
-# ITI hyperparameter sweep: alpha x num_heads (K), judged by Novita
-# (deepseek-v4.1-flash) instead of the local Ollama server. See
-# scripts/iti.sh / src/iti/run.py for what each run actually does.
-#SBATCH --job-name=iti_sweep
+# ITI baseline, then qkv_lens LOCATE variants 4a/4b (each on its own git
+# branch, checked out in turn). See scripts/iti.sh, scripts/qkv_lens.sh,
+# src/iti/run.py and src/qkv_lens/run.py for what each run actually does.
+#SBATCH --job-name=iti_qkv_lens
 #SBATCH --output=slurm/%x.%j.out
 #SBATCH --error=slurm/%x.%j.err
 #SBATCH --open-mode=append
@@ -44,8 +44,19 @@ fi
 
 
 
-# ITI
-# bash scripts/iti.sh iti
+# ITI baseline (main branch) -- run first so qkv_lens has something to
+# compare against.
+bash scripts/iti.sh iti
 
+# qkv_lens, one branch per LOCATE variant (4a: attribution replaces the
+# probe outright, 4b: attribution as a candidate prior + probe tie-break).
+# Each branch only differs in src/qkv_lens/locate.py; everything else
+# (run.py/direction.py/config) is identical, so the same script works for
+# both once checked out.
+git checkout qkv-lens-4a
+bash scripts/qkv_lens.sh qkv_lens_4a
 
-# QKV_Lens - add sh file command here for running qkv_lens method for all branches one by one
+git checkout qkv-lens-4b
+bash scripts/qkv_lens.sh qkv_lens_4b
+
+git checkout main

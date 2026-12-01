@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -280,8 +281,26 @@ def _ollama_chat(model_name: str, messages: list[dict]) -> str:
     return out["message"]["content"] or ""
 
 
+def _ollama_ensure_serving() -> None:
+    # Starts the local Ollama server on first use rather than up front, so it
+    # never sits co-resident on the GPU with the experiment model during
+    # LOCATE/DIRECTION/STEER -- only during judging. scripts/ollama.sh serve
+    # is idempotent (no-ops if already up), so this is safe to call every fold.
+    host = _ollama_host()
+    try:
+        with urllib.request.urlopen(host + "/api/tags", timeout=3):
+            return
+    except OSError:
+        pass
+    from src._vendor.logger import get_logger
+
+    get_logger(__name__).info("Ollama: server not up, starting it now (scripts/ollama.sh serve)")
+    subprocess.run(["bash", "scripts/ollama.sh", "serve"], check=True)
+
+
 def _ollama_ready(model_name: str) -> None:
     # Fails loudly before judging: an unreachable server would otherwise label everything 0.
+    _ollama_ensure_serving()
     host = _ollama_host()
     try:
         with urllib.request.urlopen(host + "/api/tags", timeout=10) as resp:

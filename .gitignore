@@ -2,6 +2,7 @@
 /data/
 # training outputs
 /runs/
+/cache/
 # downloaded model weights (e.g. BLEURT)
 /models/
 # generated experiment scripts
