@@ -1,0 +1,14 @@
+qkv_lens:
+  num_heads: 48          # K, matches configs/iti.yaml for direct comparability
+  alpha: 15.0            # matches configs/iti.yaml
+  num_fold: 2            # matches configs/iti.yaml
+  val_ratio: 0.2         # matches configs/iti.yaml
+  use_center_of_mass: true
+  seed: 42               # matches configs/iti.yaml
+  max_new_tokens: 50
+  judge_backend: ollama        # "ollama" (local, free) | "novita" (hosted, paid)
+  judge_model: qwen3.8:27b
+  capability_n_examples: 200   # held-out corpus size for the CE/KL side-check
+  eval_mc: true                 # MC1/MC2 is the metric REAL's own release actually reports
+  attribution_n_examples: 100   # held-out QKV-Lens examples IG attribution runs over
+  attribution_n_candidates: 96  # 4b only: candidate pool size before probe tie-break

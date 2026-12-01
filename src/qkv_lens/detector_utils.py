@@ -1,0 +1,287 @@
+# Standalone, inference-only copy of the pieces of QKV-Lens's detector +
+# attribution pipeline that qkv_lens's LOCATE needs: the trained checkpoint's
+# model architecture, the extracted-field dataset loader, and Integrated
+# Gradients attribution. Deliberately NOT imported from QKV-Lens/ (which is a
+# separate training project, not this method's runtime dependency) -- copied
+# and trimmed from QKV-Lens/src/models/{classifier,flat_mlp,temporal}.py,
+# QKV-Lens/src/data/dataset.py, and QKV-Lens/src/cam.py. No training code
+# (no loss, no optimizer, no label balancing) -- this only loads a checkpoint
+# someone else already trained (see detectors/{model}_truthfulqa/best.pt)
+# and reads its attribution on held-out examples.
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn as nn
+
+# Trailing-axis channel order on disk (QKV-Lens's own convention) --
+# load-bearing: a checkpoint's keep_channels indexes into this exact order.
+PROJECTIONS = ("Q", "K", "V")
+
+DETECTORS_ROOT = Path(os.environ.get("QKV_LENS_DETECTORS_ROOT", "detectors"))
+DATA_ROOT = Path(os.environ.get("QKV_STEER_DATA_ROOT", "/scratch/ahmedubc/QKV-Steer-data"))
+
+
+# -- model (QKV-Lens/src/models/flat_mlp.py, temporal.py, classifier.py) -----
+
+
+class FlatMLP(nn.Module):
+    def __init__(
+        self, n_rows: int, n_segments: int, embed_dim: int = 128,
+        dropout: float = 0.0, in_ch: int = 3, use_proj: bool = True,
+    ):
+        super().__init__()
+        in_dim = in_ch * n_rows * n_segments
+        self.proj = nn.Linear(in_dim, embed_dim) if use_proj else None
+        self.embed_dim = embed_dim if use_proj else in_dim
+        self.drop = nn.Dropout(dropout)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:  # x: (N, in_ch, L, M)
+        x = self.drop(x.flatten(1))
+        return x if self.proj is None else self.proj(x)
+
+
+class MaskedAttentionPool(nn.Module):
+    def __init__(self, dim: int):
+        super().__init__()
+        self.score = nn.Linear(dim, 1)
+
+    def forward(self, x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        logits = self.score(x).squeeze(-1)
+        logits = logits.masked_fill(~mask, float("-inf"))
+        weights = torch.softmax(logits, dim=1).unsqueeze(-1)
+        return (weights * x).sum(dim=1)
+
+
+class MaskedMeanPool(nn.Module):
+    def forward(self, x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        weights = mask.to(x.dtype) / mask.sum(dim=1, keepdim=True)
+        return (weights.unsqueeze(-1) * x).sum(dim=1)
+
+
+class TemporalEncoder(nn.Module):
+    def __init__(
+        self, input_dim: int, conv_layers: int = 2, lstm_hidden: int = 128,
+        lstm_layers: int = 1, dropout: float = 0.3, use_lstm: bool = True,
+        use_attn_pool: bool = True,
+    ):
+        super().__init__()
+        convs = []
+        for _ in range(conv_layers):
+            convs += [
+                nn.Conv1d(input_dim, input_dim, kernel_size=3, padding=1),
+                nn.BatchNorm1d(input_dim),
+                nn.GELU(),
+            ]
+        self.convs = nn.Sequential(*convs) if convs else None
+
+        self.lstm = None
+        self.out_dim = input_dim
+        if use_lstm:
+            self.lstm = nn.LSTM(
+                input_size=input_dim, hidden_size=lstm_hidden, num_layers=lstm_layers,
+                batch_first=True, bidirectional=True,
+                dropout=dropout if lstm_layers > 1 else 0.0,
+            )
+            self.out_dim = 2 * lstm_hidden
+        self.pool = MaskedAttentionPool(self.out_dim) if use_attn_pool else MaskedMeanPool()
+        self.drop = nn.Dropout(dropout)
+
+    def forward(self, x: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        if not mask.any(dim=1).all():
+            empty = (~mask.any(dim=1)).nonzero().flatten().tolist()
+            raise ValueError(f"batch rows {empty} have an all-False mask (zero real tokens)")
+
+        if self.convs is not None:
+            x = x * mask.unsqueeze(-1)
+            x = self.convs(x.transpose(1, 2)).transpose(1, 2)
+            x = x * mask.unsqueeze(-1)
+
+        if self.lstm is not None:
+            lengths = mask.sum(dim=1).cpu()
+            packed = nn.utils.rnn.pack_padded_sequence(x, lengths, batch_first=True, enforce_sorted=False)
+            packed_out, _ = self.lstm(packed)
+            x, _ = nn.utils.rnn.pad_packed_sequence(packed_out, batch_first=True, total_length=mask.shape[1])
+
+        return self.pool(self.drop(x), mask)
+
+
+class QKVHalluDetector(nn.Module):
+    # Input:  (B, T, C, L, M) token feature fields + (B, T) padding mask
+    # Output: (B,) logits, raw (not sigmoided).
+    def __init__(self, model_cfg: dict, field_shape: tuple[int, int], in_ch: int):
+        super().__init__()
+        n_rows, n_segments = field_shape
+        self.backbone = FlatMLP(
+            n_rows=n_rows, n_segments=n_segments, embed_dim=model_cfg["embed_dim"],
+            dropout=model_cfg["dropout"], in_ch=in_ch, use_proj=model_cfg["use_proj"],
+        )
+        self.temporal = TemporalEncoder(
+            input_dim=self.backbone.embed_dim, conv_layers=model_cfg["conv1d_layers"],
+            lstm_hidden=model_cfg["lstm_hidden"], lstm_layers=model_cfg["lstm_layers"],
+            dropout=model_cfg["dropout"], use_lstm=model_cfg["use_lstm"],
+            use_attn_pool=model_cfg["use_attn_pool"],
+        )
+        head_in = self.temporal.out_dim
+        self.head = nn.Sequential(
+            nn.LayerNorm(head_in), nn.Dropout(model_cfg["dropout"]), nn.Linear(head_in, 1),
+        )
+        self.in_ch = in_ch
+
+    def encode_tokens(self, images: torch.Tensor) -> torch.Tensor:
+        b, t, c, h, w = images.shape
+        flat = images.reshape(b * t, c, h, w)
+        emb = self.backbone(flat)
+        return emb.reshape(b, t, -1)
+
+    def forward(self, images: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+        combined = self.temporal(self.encode_tokens(images), mask)
+        return self.head(combined).squeeze(-1)
+
+
+# -- checkpoint + extracted-field loading (QKV-Lens/src/data/dataset.py) ----
+
+
+@dataclass
+class LoadedDetector:
+    model: QKVHalluDetector
+    stats: dict                 # {"Q": {"mean","std"}, "K": {...}, "V": {...}}
+    keep_channels: list[str] | None  # None = QKV
+    n_segments: int
+    geometry: dict               # as saved to QKV-Lens's geometry.json
+    device: torch.device
+
+
+def load_detector(model_alias: str, dataset_name: str = "truthfulqa", device: torch.device | None = None) -> LoadedDetector:
+    # detectors/{model_alias}_{dataset_name}/{best.pt, config.json, stats.json}
+    from src._vendor.seed import pick_device
+
+    device = device or pick_device()
+    run_dir = DETECTORS_ROOT / f"{model_alias}_{dataset_name}"
+    ckpt_path = run_dir / "best.pt"
+    if not ckpt_path.exists():
+        raise FileNotFoundError(
+            f"no trained detector at {ckpt_path}. Train it first via "
+            f"QKV-Lens/qkv_detectors.sh and promote QKV-Lens/runs/{model_alias}_{dataset_name}/ "
+            f"to {run_dir}, or set QKV_LENS_DETECTORS_ROOT."
+        )
+
+    ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
+    config_path = run_dir / "config.json"
+    cfg_dict = json.loads(config_path.read_text())
+
+    field_shape = ckpt["field_shape"]  # (n_rows, n_segments)
+    in_ch = ckpt["in_ch"]
+    model = QKVHalluDetector(cfg_dict["model"], field_shape=field_shape, in_ch=in_ch).to(device)
+    model.load_state_dict(ckpt["model"])
+    model.eval()
+
+    return LoadedDetector(
+        model=model,
+        stats=ckpt["stats"],
+        keep_channels=cfg_dict["model"]["keep_channels"],
+        n_segments=field_shape[1],
+        geometry=cfg_dict.get("extract", {}),
+        device=device,
+    )
+
+
+def _normalize(field: torch.Tensor, stats: dict) -> torch.Tensor:
+    # field: (T, L, M, 3), channel axis in PROJECTIONS order (always 3 on
+    # disk, regardless of keep_channels -- that filtering happens after).
+    mean = torch.tensor([stats[p]["mean"] for p in PROJECTIONS], dtype=field.dtype).view(1, 1, 1, 3)
+    std = torch.tensor([stats[p]["std"] for p in PROJECTIONS], dtype=field.dtype).view(1, 1, 1, 3)
+    return (field - mean) / std.clamp(min=1e-6)
+
+
+def load_examples(
+    model_alias: str, dataset_name: str, detector: LoadedDetector, n_examples: int, seed: int = 42,
+) -> list[tuple[torch.Tensor, torch.Tensor, int]]:
+    # Returns up to n_examples (images, mask, label) tuples, images (T, C, L, M)
+    # already normalized + channel-filtered, ready for detector.model(images[None], mask[None]).
+    # Reads the SAME extracted field this checkpoint was trained on
+    # (QKV-Lens's own data_root), filtered to examples the checkpoint's own
+    # test split held out -- never examples it trained on.
+    root = DATA_ROOT / dataset_name / model_alias / "default"
+    manifest_path = root / "manifest.jsonl"
+    if not manifest_path.exists():
+        raise FileNotFoundError(
+            f"no extracted field at {root}. Run `python detector.py extract` "
+            f"in QKV-Lens/ for this model/dataset first, or set QKV_STEER_DATA_ROOT."
+        )
+
+    records = []
+    with open(manifest_path) as f:
+        for line in f:
+            if line.strip():
+                records.append(json.loads(line))
+    records = [r for r in records if r.get("label", -1) in (0, 1) and r.get("n_tokens", 0) > 0]
+
+    split_path = DETECTORS_ROOT / f"{model_alias}_{dataset_name}" / "split.json"
+    if split_path.exists():
+        split = json.loads(split_path.read_text())
+        test_idx = set(split.get("test", []))
+        held_out = [r for r in records if r["idx"] in test_idx] if test_idx else records
+    else:
+        held_out = records
+
+    rng = np.random.default_rng(seed)
+    chosen = rng.choice(len(held_out), size=min(n_examples, len(held_out)), replace=False)
+
+    keep_idx = (
+        None if detector.keep_channels is None
+        else [i for i, p in enumerate(PROJECTIONS) if p in detector.keep_channels]
+    )
+
+    out = []
+    for i in chosen:
+        rec = held_out[int(i)]
+        arr = np.load(root / rec["dir"] / "tokens.npy")
+        field = torch.from_numpy(np.ascontiguousarray(arr)).float()
+        field = field[1:]  # drop the prompt row; detector reads generated tokens only
+        field = _normalize(field, detector.stats)
+        if keep_idx is not None:
+            field = field[..., keep_idx]
+        images = field.permute(0, 3, 1, 2).contiguous()  # (T, L, M, C) -> (T, C, L, M)
+        mask = torch.ones(images.shape[0], dtype=torch.bool)
+        out.append((images, mask, int(rec["label"])))
+    return out
+
+
+# -- Integrated Gradients attribution (QKV-Lens/src/cam.py) ------------------
+
+
+def attribution_field(
+    detector: LoadedDetector, images: torch.Tensor, mask: torch.Tensor, n_steps: int = 32,
+) -> torch.Tensor:
+    # images: (T, C, L, M), mask: (T,) -> returns (L, M), |attribution| mean-pooled
+    # over tokens and the channel axis. Baseline is all-zeros (the
+    # standardized field's own per-channel mean, since _normalize already
+    # ran), matching QKV-Lens/src/cam.py's integrated_gradients exactly.
+    model, device = detector.model, detector.device
+    images = images.unsqueeze(0).to(device)  # (1, T, C, L, M)
+    mask_b = mask.unsqueeze(0).to(device)
+
+    base = torch.zeros_like(images)
+    diff = images - base
+    alphas = torch.linspace(1.0 / n_steps, 1.0, n_steps, device=device)
+
+    grad_sum = torch.zeros_like(images)
+    with torch.backends.cudnn.flags(enabled=False):
+        for alpha in alphas:
+            interpolated = (base + alpha * diff).clone().requires_grad_(True)
+            logit = model(interpolated, mask_b)
+            model.zero_grad(set_to_none=True)
+            logit.sum().backward()
+            grad_sum += interpolated.grad.detach()
+
+    avg_grad = grad_sum / n_steps
+    attribution = (diff * avg_grad).squeeze(0)  # (T, C, L, M)
+    attribution = attribution[mask]              # real tokens only
+    return attribution.abs().mean(dim=(0, 1)).detach().cpu()  # (L, M)
