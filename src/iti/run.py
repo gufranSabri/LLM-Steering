@@ -135,10 +135,15 @@ def _split_fold(questions: list[dict], fold_idxs, fold_i: int, iti_cfg):
     train_idxs = np.concatenate([fold_idxs[j] for j in range(iti_cfg.num_fold) if j != fold_i])
     test_idxs = fold_idxs[fold_i]
 
-    rng = np.random.default_rng(iti_cfg.seed + fold_i)
+    # REAL_ICLR's validate_2fold.py re-instantiates this RNG with the same
+    # plain seed on every fold iteration (not seed + fold_i) -- matching
+    # that exactly, rather than giving each fold an independent seed, since
+    # fold 1's train/val split must reproduce theirs given the same seed.
+    rng = np.random.default_rng(iti_cfg.seed)
     n_train = int(len(train_idxs) * (1 - iti_cfg.val_ratio))
-    train_set_idxs = rng.choice(train_idxs, size=n_train, replace=False)
-    val_set_idxs = np.array([x for x in train_idxs if x not in set(train_set_idxs)])
+    perm = rng.permutation(len(train_idxs))
+    train_set_idxs = train_idxs[perm][:n_train]
+    val_set_idxs = train_idxs[perm][n_train:]
     return train_set_idxs, val_set_idxs, test_idxs
 
 
