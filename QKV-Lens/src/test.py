@@ -27,6 +27,7 @@ def test(
     out_name: str | None = None,
     fold_split_path: str | None = None,
     fold: int | None = None,
+    eval_subset_path: str | None = None,
 ) -> dict:
     seed_everything(cfg.train.seed)
     device = pick_device()
@@ -119,6 +120,8 @@ def test(
 
     name = dataset_name or cfg.dataset.name
 
+    restrict_by_idx = fold_split_path is not None or eval_subset_path is not None
+
     if fold_split_path is not None:
         # Fold-restricted eval (the steer-side leakage fix): e.g. a detector
         # trained with --fold 0 should be tested with --fold 1 here, to
@@ -128,9 +131,18 @@ def test(
         # train.py), so that check would always (correctly, but
         # unhelpfully) refuse them.
         fold_data = json.loads(Path(fold_split_path).read_text())
-        fold_question_idxs = set(fold_data["folds"][fold])
-        eval_set = fold_question_idxs
+        eval_set = set(fold_data["folds"][fold])
         logger.info("fold-restricted eval: fold %d of %s (%d questions)", fold, fold_split_path, len(eval_set))
+    elif eval_subset_path is not None:
+        # Cross-dataset-trained checkpoint, zero-shot eval restricted to a
+        # REFERENCE split's held-out slice (e.g. a plain, non-fold
+        # TruthfulQA split's own 'test' field) -- so a detector trained on
+        # a different dataset entirely is still compared against only the
+        # questions no detector in this comparison was ever trained on,
+        # not the full corpus.
+        subset_data = json.loads(Path(eval_subset_path).read_text())
+        eval_set = set(subset_data["test"])
+        logger.info("subset-restricted eval: %s (%d questions)", eval_subset_path, len(eval_set))
     else:
         name, eval_set = _resolve_eval_target(name, ckpt, cfg.llm.alias)
 
@@ -152,7 +164,7 @@ def test(
                 f"checkpoint was trained on {name!r} but carries no held-out indices. "
                 "Retrain before testing on it."
             )
-        if fold_split_path is not None:
+        if restrict_by_idx:
             positions = [i for i, r in enumerate(source.records) if r["idx"] in eval_set]
         else:
             positions = eval_set

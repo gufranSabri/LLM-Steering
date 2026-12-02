@@ -127,6 +127,12 @@ def main(argv=None) -> int:
     p_tr.add_argument("--dataset", default=None, help="defaults to the config's dataset")
     p_tr.add_argument("--run-name", type=str, default=None)
     p_tr.add_argument(
+        "--datasets", default=None,
+        help="comma-separated list of dataset names to train on COMBINED "
+             "(e.g. triviaqa,coqa) -- all must already be extracted+labeled "
+             "for --config's model. Mutually exclusive with --dataset/--fold-split.",
+    )
+    p_tr.add_argument(
         "--fold-split", default=None,
         help="path to a canonical fold-split JSON (../cache/fold_splits/*.json at "
              "the main repo root, written by src/qkv_lens/fold_splits.py -- NOT "
@@ -165,6 +171,14 @@ def main(argv=None) -> int:
              "generalizes to what it will actually be used to steer.",
     )
     p_te.add_argument("--fold", type=int, default=None, help="which fold to restrict eval to; requires --fold-split")
+    p_te.add_argument(
+        "--eval-subset", default=None,
+        help="path to a split.json-shaped JSON with a 'test' key (question "
+             "indices) to restrict eval to -- e.g. a reference TruthfulQA "
+             "split's own held-out slice, for a cross-dataset-trained "
+             "checkpoint's zero-shot eval. Mutually exclusive with "
+             "--fold-split/--fold.",
+    )
 
     p_in = sub.add_parser("inspect", parents=[common], help="render feature fields to PNG")
     p_in.add_argument("--idx", type=int, default=0, help="example index")
@@ -243,10 +257,15 @@ def main(argv=None) -> int:
 
         if (args.fold_split is None) != (args.fold is None):
             parser.error("--fold-split and --fold must be given together")
+        if args.datasets and (args.fold_split is not None or args.dataset is not None):
+            parser.error("--datasets is mutually exclusive with --dataset/--fold-split")
+
+        dataset_names = [d.strip() for d in args.datasets.split(",")] if args.datasets else None
 
         train(
             cfg, args.dataset or cfg.dataset.name, run_name=args.run_name,
             fold_split_path=args.fold_split, fold=args.fold,
+            dataset_names=dataset_names,
         )
 
     elif args.cmd == "test":
@@ -254,11 +273,14 @@ def main(argv=None) -> int:
 
         if (args.fold_split is None) != (args.fold is None):
             parser.error("--fold-split and --fold must be given together")
+        if args.eval_subset and (args.fold_split is not None):
+            parser.error("--eval-subset is mutually exclusive with --fold-split/--fold")
 
         test(
             cfg, args.checkpoint, dataset_name=args.dataset,
             recompute_stats=args.recompute_stats, out_name=args.out_name,
             fold_split_path=args.fold_split, fold=args.fold,
+            eval_subset_path=args.eval_subset,
         )
 
     elif args.cmd == "inspect":

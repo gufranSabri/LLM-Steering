@@ -188,6 +188,84 @@ class QKVFieldDataset(Dataset):
         return images, float(rec["label"]), self.origin
 
 
+class CombinedQKVFieldDataset(Dataset):
+    # Concatenates several QKVFieldDatasets (same model/geometry, different
+    # source corpora -- e.g. triviaqa + coqa) behind one dataset interface,
+    # for the cross-dataset generalization diagnostic (does training on
+    # OTHER QA datasets produce a detector that generalizes to TruthfulQA
+    # better than one trained on TruthfulQA itself?). Delegates every real
+    # piece of per-example logic (_load_raw, _finish, normalization,
+    # channel/collapse/permute handling) to each source's own
+    # QKVFieldDataset rather than reimplementing it -- this class only
+    # routes a global index to (source, local index).
+    #
+    # NOT used by the fold-aware steering pipeline (src/qkv_lens/
+    # detector_utils.py only ever loads single-corpus TruthfulQA
+    # detectors) -- this is for QKV-Lens/qkv_detectors_crossdata.sh's
+    # standalone generalization comparison only.
+    def __init__(self, sources: list[QKVFieldDataset]):
+        if not sources:
+            raise ValueError("CombinedQKVFieldDataset needs at least one source")
+        self.sources = sources
+        self._offsets = []
+        offset = 0
+        for s in sources:
+            self._offsets.append(offset)
+            offset += len(s)
+        self._n = offset
+        self.origin = "+".join(s.origin for s in sources)
+        self.geometry = sources[0].geometry
+        self.n_channels_on_disk = sources[0].n_channels_on_disk
+        for s in sources[1:]:
+            if s.geometry.get("n_segments") != self.geometry.get("n_segments") or s.n_channels_on_disk != self.n_channels_on_disk:
+                raise ValueError(
+                    f"{s.origin}'s geometry/channels doesn't match {sources[0].origin}'s -- "
+                    "combined training requires the same model/extraction settings across sources"
+                )
+
+    def __len__(self) -> int:
+        return self._n
+
+    def _locate(self, i: int) -> tuple[QKVFieldDataset, int]:
+        for src_idx in range(len(self.sources) - 1, -1, -1):
+            if i >= self._offsets[src_idx]:
+                return self.sources[src_idx], i - self._offsets[src_idx]
+        raise IndexError(i)
+
+    @property
+    def records(self) -> list[dict]:
+        # Only used by make_split/make_fold_split for len(labels)/idx lookups
+        # -- "idx" here is the GLOBAL combined index, not any source's own
+        # question idx (meaningless across sources anyway; this dataset is
+        # never used with --fold-split, only the plain stratified make_split).
+        out = []
+        for offset, s in zip(self._offsets, self.sources):
+            out.extend({**r, "idx": offset + i} for i, r in enumerate(s.records))
+        return out
+
+    @property
+    def labels(self) -> list[int]:
+        return [int(r["label"]) for s in self.sources for r in s.records]
+
+    def _load_raw(self, i: int) -> torch.Tensor:
+        src, local_i = self._locate(i)
+        return src._load_raw(local_i)
+
+    def __getitem__(self, i: int):
+        src, local_i = self._locate(i)
+        images = src._finish(src._load_raw(local_i))
+        return images, float(src.records[local_i]["label"]), self.origin
+
+    @property
+    def stats(self):
+        return self.sources[0].stats
+
+    @stats.setter
+    def stats(self, value) -> None:
+        for s in self.sources:
+            s.stats = value
+
+
 def collapse_axis_mean(field: torch.Tensor, axis: str) -> torch.Tensor:
     # Average one field axis down to size 1 (kept, not squeezed, so the field
     # stays rank-4). field: (T, L, M, C).

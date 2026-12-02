@@ -13,6 +13,7 @@ from torch.utils.data import DataLoader, Subset
 
 from src.config import Config
 from src.data.dataset import (
+    CombinedQKVFieldDataset,
     QKVFieldDataset,
     _set_stats,
     collate,
@@ -44,6 +45,13 @@ def load_source(cfg: Config, dataset_name: str, llm_alias: str, **kw) -> QKVFiel
         collapse_axis=cfg.model.collapse_axis,
         **kw,
     )
+
+
+def load_combined_source(cfg: Config, dataset_names: list[str], llm_alias: str, **kw) -> CombinedQKVFieldDataset:
+    # Each dataset_name uses cfg's OWN extract settings (n_segments etc, same
+    # model/geometry for all of them -- see CombinedQKVFieldDataset's own
+    # geometry check) but is otherwise loaded exactly like load_source.
+    return CombinedQKVFieldDataset([load_source(cfg, name, llm_alias, **kw) for name in dataset_names])
 
 
 def _unpack_batch(batch, device):
@@ -157,7 +165,12 @@ def log_model_repr(model) -> None:
 def train(
     cfg: Config, dataset_name: str, run_name: str | None = None,
     fold_split_path: str | None = None, fold: int | None = None,
+    dataset_names: list[str] | None = None,
 ) -> dict:
+    # dataset_names (plural) trains on several sources COMBINED (see
+    # CombinedQKVFieldDataset) -- dataset_name (singular) still names the run
+    # / selects cfg's extract settings either way, since all sources must
+    # share the same model/geometry.
     seed_everything(cfg.train.seed)
     device = pick_device()
 
@@ -171,7 +184,10 @@ def train(
     (run_dir / "config.json").write_text(json.dumps(cfg.to_dict(), indent=2))
 
     # ---- data ---------------------------------------------------------
-    full = load_source(cfg, dataset_name, cfg.llm.alias)
+    full = (
+        load_combined_source(cfg, dataset_names, cfg.llm.alias) if dataset_names
+        else load_source(cfg, dataset_name, cfg.llm.alias)
+    )
     logger.info(
         "source %-28s n=%-6d hallucination rate=%.1f%%",
         full.origin, len(full), 100 * np.mean(full.labels),
