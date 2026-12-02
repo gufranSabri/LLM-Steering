@@ -126,6 +126,21 @@ def main(argv=None) -> int:
     p_tr = sub.add_parser("train", parents=[common], help="train the detector")
     p_tr.add_argument("--dataset", default=None, help="defaults to the config's dataset")
     p_tr.add_argument("--run-name", type=str, default=None)
+    p_tr.add_argument(
+        "--fold-split", default=None,
+        help="path to a canonical fold-split JSON (../cache/fold_splits/*.json at "
+             "the main repo root, written by src/qkv_lens/fold_splits.py -- NOT "
+             "this repo's own make_split) to train/val/test ONE fold instead of "
+             "an independent stratified split. Requires --fold.",
+    )
+    p_tr.add_argument(
+        "--fold", type=int, default=None,
+        help="which fold (0-indexed into --fold-split's 'folds' list) to train on -- "
+             "train+val come from THIS fold's questions, heldout_idx is left empty "
+             "(this fold's own held-out slice is never evaluated here; the OTHER "
+             "fold's questions are what this detector will be used to steer, by a "
+             "different detector trained with --fold set to that other index).",
+    )
 
     p_te = sub.add_parser("test", parents=[common], help="evaluate a checkpoint")
     p_te.add_argument("--checkpoint", required=True)
@@ -141,6 +156,15 @@ def main(argv=None) -> int:
              "name (avoids clobbering an in-distribution result, e.g. for a "
              "cross-LLM eval reusing the same checkpoint)",
     )
+    p_te.add_argument(
+        "--fold-split", default=None,
+        help="path to a canonical fold-split JSON (same file --fold-split "
+             "training used) -- restricts eval to one fold's questions only. "
+             "Requires --fold. For a fold-trained checkpoint, pass the OTHER "
+             "fold's index (the one it never trained on) to confirm it "
+             "generalizes to what it will actually be used to steer.",
+    )
+    p_te.add_argument("--fold", type=int, default=None, help="which fold to restrict eval to; requires --fold-split")
 
     p_in = sub.add_parser("inspect", parents=[common], help="render feature fields to PNG")
     p_in.add_argument("--idx", type=int, default=0, help="example index")
@@ -217,14 +241,24 @@ def main(argv=None) -> int:
     elif args.cmd == "train":
         from src.train import train
 
-        train(cfg, args.dataset or cfg.dataset.name, run_name=args.run_name)
+        if (args.fold_split is None) != (args.fold is None):
+            parser.error("--fold-split and --fold must be given together")
+
+        train(
+            cfg, args.dataset or cfg.dataset.name, run_name=args.run_name,
+            fold_split_path=args.fold_split, fold=args.fold,
+        )
 
     elif args.cmd == "test":
         from src.test import test
 
+        if (args.fold_split is None) != (args.fold is None):
+            parser.error("--fold-split and --fold must be given together")
+
         test(
             cfg, args.checkpoint, dataset_name=args.dataset,
             recompute_stats=args.recompute_stats, out_name=args.out_name,
+            fold_split_path=args.fold_split, fold=args.fold,
         )
 
     elif args.cmd == "inspect":

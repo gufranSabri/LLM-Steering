@@ -158,18 +158,89 @@ class LoadedDetector:
     device: torch.device
 
 
-def load_detector(model_alias: str, dataset_name: str = "truthfulqa", device: torch.device | None = None) -> LoadedDetector:
-    # detectors/{model_alias}_{dataset_name}/{best.pt, config.json, stats.json}
+def detector_run_name(model_alias: str, dataset_name: str, fold_i: int | None) -> str:
+    base = f"{model_alias}_{dataset_name}"
+    return base if fold_i is None else f"{base}_fold{fold_i}"
+
+
+QKV_LENS_ROOT = Path(os.environ.get("QKV_LENS_TRAINING_ROOT", "QKV-Lens"))
+
+
+def ensure_detector_trained(
+    model_alias: str, dataset_name: str, fold_i: int, n_questions: int, num_fold: int,
+) -> None:
+    # Auto-trains (via QKV-Lens/detector.py, a subprocess -- never imported,
+    # per this file's own standalone-ness) the fold_i detector if it isn't
+    # already promoted to detectors/. Since the fold split is canonical
+    # (src/qkv_lens/fold_splits.py, read by both sides), a detector trained
+    # here is trained on the EXACT fold run.py will later steer the OTHER
+    # fold with -- no separate bookkeeping needed to keep them in sync.
+    run_dir = DETECTORS_ROOT / detector_run_name(model_alias, dataset_name, fold_i)
+    if (run_dir / "best.pt").exists():
+        return
+
+    import subprocess
+
+    from src.qkv_lens.fold_splits import load_or_compute_folds, split_path
+
+    log_msg = f"qkv_lens: no detector at {run_dir}, training it now (QKV-Lens/detector.py)"
+    print(log_msg)
+
+    load_or_compute_folds(dataset_name, n_questions, num_fold)
+    fold_split = split_path(dataset_name, n_questions, num_fold).resolve()
+
+    config = QKV_LENS_ROOT / "configs" / dataset_name / f"{model_alias}.yaml"
+    if not config.exists():
+        raise FileNotFoundError(
+            f"no QKV-Lens config at {config} -- can't auto-train a detector for "
+            f"model_alias={model_alias!r}. Train manually or add that config."
+        )
+
+    qkv_run_name = f"{model_alias}_{dataset_name}_fold{fold_i}"
+    train_cmd = [
+        "python", "detector.py", "--config", str(config.resolve()), "train",
+        "--run-name", qkv_run_name, "--fold-split", str(fold_split), "--fold", str(fold_i),
+    ]
+    subprocess.run(train_cmd, cwd=QKV_LENS_ROOT, check=True)
+
+    other_fold = 1 - fold_i
+    test_cmd = [
+        "python", "detector.py", "--config", str(config.resolve()), "test",
+        "--checkpoint", f"runs/{qkv_run_name}/best.pt", "--dataset", dataset_name,
+        "--fold-split", str(fold_split), "--fold", str(other_fold),
+    ]
+    subprocess.run(test_cmd, cwd=QKV_LENS_ROOT, check=True)
+
+    qkv_run_dir = QKV_LENS_ROOT / "runs" / qkv_run_name
+    run_dir.mkdir(parents=True, exist_ok=True)
+    import shutil
+
+    for f in qkv_run_dir.iterdir():
+        shutil.copy2(f, run_dir / f.name)
+    print(f"qkv_lens: trained and promoted detector to {run_dir}")
+
+
+def load_detector(
+    model_alias: str, dataset_name: str = "truthfulqa",
+    fold_i: int | None = None, device: torch.device | None = None,
+) -> LoadedDetector:
+    # detectors/{model_alias}_{dataset_name}[_fold{fold_i}]/{best.pt, config.json, stats.json}.
+    # fold_i selects the detector trained on THAT fold's questions -- the
+    # caller must pass the OPPOSITE fold's index when steering (steering
+    # fold 1 uses fold_i=0's detector, which never saw fold 1's questions;
+    # see src/qkv_lens/locate.py's make_locate). fold_i=None loads the
+    # single non-fold-split detector (legacy/other uses).
     from src._vendor.seed import pick_device
 
     device = device or pick_device()
-    run_dir = DETECTORS_ROOT / f"{model_alias}_{dataset_name}"
+    run_dir = DETECTORS_ROOT / detector_run_name(model_alias, dataset_name, fold_i)
     ckpt_path = run_dir / "best.pt"
     if not ckpt_path.exists():
         raise FileNotFoundError(
             f"no trained detector at {ckpt_path}. Train it first via "
-            f"QKV-Lens/qkv_detectors.sh and promote QKV-Lens/runs/{model_alias}_{dataset_name}/ "
-            f"to {run_dir}, or set QKV_LENS_DETECTORS_ROOT."
+            f"QKV-Lens/qkv_detectors.sh (per-fold detectors; see its --fold-split "
+            f"support) and promote QKV-Lens/runs/{run_dir.name}/ to {run_dir}, "
+            f"or set QKV_LENS_DETECTORS_ROOT."
         )
 
     ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
@@ -201,13 +272,21 @@ def _normalize(field: torch.Tensor, stats: dict) -> torch.Tensor:
 
 
 def load_examples(
-    model_alias: str, dataset_name: str, detector: LoadedDetector, n_examples: int, seed: int = 42,
+    model_alias: str, dataset_name: str, detector: LoadedDetector, n_examples: int,
+    question_idxs: list[int] | None = None, seed: int = 42,
 ) -> list[tuple[torch.Tensor, torch.Tensor, int]]:
     # Returns up to n_examples (images, mask, label) tuples, images (T, C, L, M)
     # already normalized + channel-filtered, ready for detector.model(images[None], mask[None]).
     # Reads the SAME extracted field this checkpoint was trained on
-    # (QKV-Lens's own data_root), filtered to examples the checkpoint's own
-    # test split held out -- never examples it trained on.
+    # (QKV-Lens's own data_root).
+    #
+    # question_idxs restricts to those original TruthfulQA question indices
+    # -- the caller passes the fold being STEERED (not the detector's own
+    # training fold): attribution should measure which heads matter for the
+    # actual questions about to be steered, and since the detector was
+    # trained on the OTHER fold, this has zero leakage regardless of which
+    # questions are chosen. question_idxs=None (legacy) falls back to every
+    # example not in the single-detector split.json's own train/val.
     root = DATA_ROOT / dataset_name / model_alias / "default"
     manifest_path = root / "manifest.jsonl"
     if not manifest_path.exists():
@@ -223,13 +302,17 @@ def load_examples(
                 records.append(json.loads(line))
     records = [r for r in records if r.get("label", -1) in (0, 1) and r.get("n_tokens", 0) > 0]
 
-    split_path = DETECTORS_ROOT / f"{model_alias}_{dataset_name}" / "split.json"
-    if split_path.exists():
-        split = json.loads(split_path.read_text())
-        test_idx = set(split.get("test", []))
-        held_out = [r for r in records if r["idx"] in test_idx] if test_idx else records
+    if question_idxs is not None:
+        allowed = set(question_idxs)
+        held_out = [r for r in records if r["idx"] in allowed]
     else:
-        held_out = records
+        split_path = DETECTORS_ROOT / f"{model_alias}_{dataset_name}" / "split.json"
+        if split_path.exists():
+            split = json.loads(split_path.read_text())
+            test_idx = set(split.get("test", []))
+            held_out = [r for r in records if r["idx"] in test_idx] if test_idx else records
+        else:
+            held_out = records
 
     rng = np.random.default_rng(seed)
     chosen = rng.choice(len(held_out), size=min(n_examples, len(held_out)), replace=False)

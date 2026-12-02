@@ -25,6 +25,8 @@ def test(
     dataset_name: str | None = None,
     recompute_stats: bool = False,
     out_name: str | None = None,
+    fold_split_path: str | None = None,
+    fold: int | None = None,
 ) -> dict:
     seed_everything(cfg.train.seed)
     device = pick_device()
@@ -116,7 +118,21 @@ def test(
             )
 
     name = dataset_name or cfg.dataset.name
-    name, eval_set = _resolve_eval_target(name, ckpt, cfg.llm.alias)
+
+    if fold_split_path is not None:
+        # Fold-restricted eval (the steer-side leakage fix): e.g. a detector
+        # trained with --fold 0 should be tested with --fold 1 here, to
+        # confirm it generalizes to the fold it will actually be used to
+        # steer. Bypasses _resolve_eval_target's heldout_idx check entirely
+        # -- fold-trained checkpoints carry heldout_idx=[] by design (see
+        # train.py), so that check would always (correctly, but
+        # unhelpfully) refuse them.
+        fold_data = json.loads(Path(fold_split_path).read_text())
+        fold_question_idxs = set(fold_data["folds"][fold])
+        eval_set = fold_question_idxs
+        logger.info("fold-restricted eval: fold %d of %s (%d questions)", fold, fold_split_path, len(eval_set))
+    else:
+        name, eval_set = _resolve_eval_target(name, ckpt, cfg.llm.alias)
 
     source = load_source(cfg, name, cfg.llm.alias)
     if recompute_stats:
@@ -136,7 +152,11 @@ def test(
                 f"checkpoint was trained on {name!r} but carries no held-out indices. "
                 "Retrain before testing on it."
             )
-        eval_data = Subset(source, eval_set)
+        if fold_split_path is not None:
+            positions = [i for i, r in enumerate(source.records) if r["idx"] in eval_set]
+        else:
+            positions = eval_set
+        eval_data = Subset(source, positions)
 
     logger.info("evaluating on %s (n=%d of %d)", source.origin, len(eval_data), len(source))
 
