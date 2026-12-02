@@ -1,10 +1,20 @@
 # LOCATE (branch 4a): direct drop-in replacement for ITI's probe-accuracy
 # ranking. Instead of training a logistic probe per (layer, head) on mc2
-# activations, this loads a QKV-Lens detector already trained for this
-# model (detectors/{model_alias}_truthfulqa/), runs Integrated Gradients
-# attribution over a sample of its own held-out examples, aggregates into
-# one score per (layer, segment), and takes the top-K exactly as ITI does
-# (np.argsort on the score array). See docs/qkv_lens_for_locate.md §4a.
+# activations, this loads a QKV-Lens detector trained on the OPPOSITE fold
+# (never saw this fold's questions), runs Integrated Gradients attribution
+# over a sample of THIS fold's own test questions (the ones about to be
+# steered), aggregates into one score per (layer, segment), and takes the
+# top-K exactly as ITI does (np.argsort on the score array). See
+# docs/qkv_lens_for_locate.md §4a.
+#
+# Fold-aware by construction (num_fold must be 2, enforced below): fold i's
+# STEER uses detector_{1-i}, attribution computed over fold i's own test
+# question indices -- this is the fix for the test-set leakage a single,
+# mostly-trained-on detector would otherwise cause (detector trained on
+# ~75% of ALL questions, steering/eval also running over all 817 across
+# both folds -- most test questions would have been in the detector's own
+# training set). See src/qkv_lens/fold_splits.py and
+# src/qkv_lens/detector_utils.py's ensure_detector_trained.
 #
 # GQA handling: a QKV-Lens "segment" is one query head when
 # n_segments == num_heads (no GQA mismatch, e.g. llama2_7b,
@@ -26,7 +36,7 @@ import numpy as np
 
 from src._vendor.progress import progress
 from src._vendor.qkv_hooks import read_geometry
-from src.qkv_lens.detector_utils import attribution_field, load_detector, load_examples
+from src.qkv_lens.detector_utils import attribution_field, ensure_detector_trained, load_detector, load_examples
 from src.wrapper import Site
 
 
@@ -38,13 +48,26 @@ def head_site(layer: int, head: int, head_dim: int) -> Site:
     return Site(layer=layer, module="o_proj", hook_point="input", start=head * head_dim, stop=(head + 1) * head_dim)
 
 
-def mean_attribution_scores(model_alias: str, dataset_name: str, n_examples: int, seed: int) -> tuple[np.ndarray, int]:
+def mean_attribution_scores(
+    model_alias: str, dataset_name: str, detector_fold_i: int, question_idxs: list[int],
+    n_examples: int, seed: int,
+) -> tuple[np.ndarray, int]:
     # Returns (scores, n_segments): scores is (n_layers, n_segments), the
-    # mean |IG attribution| over n_examples held-out examples.
-    detector = load_detector(model_alias, dataset_name)
-    examples = load_examples(model_alias, dataset_name, detector, n_examples=n_examples, seed=seed)
+    # mean |IG attribution| over up to n_examples held-out examples drawn
+    # from question_idxs (the fold being STEERED), scored by the detector
+    # trained on fold detector_fold_i (the OTHER fold -- never saw
+    # question_idxs). Zero leakage: the detector never trained on these
+    # questions regardless of which questions are sampled from.
+    detector = load_detector(model_alias, dataset_name, fold_i=detector_fold_i)
+    examples = load_examples(
+        model_alias, dataset_name, detector, n_examples=n_examples,
+        question_idxs=question_idxs, seed=seed,
+    )
     if not examples:
-        raise RuntimeError(f"no held-out examples found for {model_alias}/{dataset_name}")
+        raise RuntimeError(
+            f"no examples found for {model_alias}/{dataset_name} among the "
+            f"{len(question_idxs)} requested question indices"
+        )
 
     acc = None
     for images, mask, _label in progress(examples, desc="qkv_lens attribution (4a)", ncols=100):
@@ -71,11 +94,19 @@ def per_query_head_scores(segment_scores: np.ndarray, n_segments: int, num_query
     return np.repeat(segment_scores, group_size, axis=1)
 
 
-def make_locate(cfg, qkv_lens_cfg):
-    # Binds the model's attribution ranking (computed once; same ranking
-    # reused by every fold, since it doesn't depend on ITI-style fold
-    # question splits -- see src/qkv_lens/run.py's _locate_fold) and returns
-    # locate(llm) -> list[Site].
+def make_locate(cfg, qkv_lens_cfg, fold_i: int, test_idxs, n_questions: int):
+    # Binds THIS fold's data: attribution is computed fresh per fold (no
+    # global cache -- the old version's cache was only valid when every
+    # fold used the same detector/questions, which fold-aware detectors
+    # break by design) using the OPPOSITE fold's detector and this fold's
+    # own test question indices. Returns locate(llm) -> list[Site].
+    if qkv_lens_cfg.num_fold != 2:
+        raise NotImplementedError(
+            f"qkv_lens 4a's opposite-fold detector scheme requires num_fold == 2, got {qkv_lens_cfg.num_fold}"
+        )
+    detector_fold_i = 1 - fold_i
+    question_idxs = [int(i) for i in test_idxs]
+
     top_heads_holder: list[tuple[int, int]] = []
     cache: dict = {}
 
@@ -83,8 +114,13 @@ def make_locate(cfg, qkv_lens_cfg):
         geom = read_geometry(llm.model)
 
         if "top_heads" not in cache:
+            ensure_detector_trained(
+                cfg.llm.alias, cfg.dataset.name, detector_fold_i,
+                n_questions=n_questions, num_fold=qkv_lens_cfg.num_fold,
+            )
             segment_scores, n_segments = mean_attribution_scores(
-                cfg.llm.alias, cfg.dataset.name, qkv_lens_cfg.attribution_n_examples, qkv_lens_cfg.seed
+                cfg.llm.alias, cfg.dataset.name, detector_fold_i, question_idxs,
+                qkv_lens_cfg.attribution_n_examples, qkv_lens_cfg.seed,
             )
             head_scores = per_query_head_scores(segment_scores, n_segments, geom.n_heads)  # (L, H)
             if head_scores.shape != (geom.n_layers, geom.n_heads):

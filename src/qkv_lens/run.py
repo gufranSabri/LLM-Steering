@@ -154,15 +154,17 @@ def _split_fold(questions: list[dict], fold_idxs, fold_i: int, qkv_lens_cfg):
 
 
 # STAGE1: LOCATE ===================
-def _locate_fold(cfg, qkv_lens_cfg):
-    # Unlike ITI, qkv_lens's LOCATE doesn't depend on this fold's own
-    # train/val question split -- it ranks heads from a QKV-Lens detector's
-    # attribution over ITS OWN held-out examples (a separate dataset split,
-    # baked into the trained checkpoint; see src/qkv_lens/locate.py). The
-    # same ranking is reused for both folds, same as ITI reuses its own
-    # fold-trained probes only within that fold -- the two methods differ in
-    # what LOCATE conditions on, not in whether it's global.
-    return make_locate(cfg, qkv_lens_cfg)
+def _locate_fold(cfg, qkv_lens_cfg, fold_i: int, test_idxs, n_questions: int):
+    # Fold-aware, unlike the old global-cache version: fold i's STEER uses
+    # the detector trained on fold (1-i) (never saw fold i's questions),
+    # with attribution computed over fold i's OWN test questions (the ones
+    # about to be steered) -- see src/qkv_lens/locate.py's make_locate for
+    # why, and docs/qkv_lens_for_locate.md for the leakage this fixes.
+    # n_questions is len(questions) (the actual loaded dataset size), not
+    # cfg.dataset.n_samples -- it must match what run()'s own fold_idxs was
+    # computed from, or this fold's detector could be trained against a
+    # DIFFERENT partition than the one STEER is actually using.
+    return make_locate(cfg, qkv_lens_cfg, fold_i, test_idxs, n_questions)
 
 
 # STAGE2: DIRECTION ===================
@@ -191,7 +193,7 @@ def _generate_fold(
     log.info(f"split: {len(train_set_idxs)} train, {len(val_set_idxs)} val, {len(test_idxs)} test questions")
 
     log.info(f"LOCATE: ranking heads via QKV-Lens attribution, {qkv_lens_cfg.num_heads}-head budget")
-    llm.locate_fn = _locate_fold(cfg, qkv_lens_cfg)
+    llm.locate_fn = _locate_fold(cfg, qkv_lens_cfg, fold_i, test_idxs, len(questions))
     log.info("DIRECTION: computing mass-mean push vectors")
     llm.direction_fn = _direction_fold(mc2_batch, tuning_batch, train_set_idxs, val_set_idxs)
 
