@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -124,25 +125,17 @@ class SteeringLLM:
             self._remove_hooks(handles)
 
     @torch.no_grad()
-    def answer_logprob(self, prompt: str, answer: str) -> float:
-        # Sum of log-probs the model assigns to `answer`'s own tokens, given
-        # `prompt`. Fed one token at a time (KV cache, like generate()) so
-        # any hooks registered by the caller (see answer_logprob_steered)
-        # see each answer token as the "last position" in turn -- the same
-        # convention _apply_group uses for every generated token during
-        # generation, instead of only perturbing the final position of one
-        # batched forward pass.
-        prompt_ids = self.tokenizer(prompt, return_tensors="pt").input_ids.to(self.device)
-        full_ids = self.tokenizer(prompt + answer, return_tensors="pt").input_ids.to(self.device)
-        n_answer = full_ids.shape[-1] - prompt_ids.shape[-1]
-        if n_answer <= 0:
-            raise ValueError(f"answer {answer!r} tokenized to 0 new tokens after prompt")
-        answer_ids = full_ids[:, -n_answer:]  # (1, n_answer)
-
-        out = self.model(prompt_ids, use_cache=True)
-        past = out.past_key_values
-        next_logits = out.logits[:, -1]  # (1, vocab)
-
+    def _score_answer_from_cache(self, past, next_logits: torch.Tensor, answer_ids: torch.Tensor) -> float:
+        # Shared tail of answer_logprob/answer_logprobs_batch: given a
+        # prompt's KV cache and the logits predicting its first answer
+        # token, walks the rest of answer_ids one token at a time (so hooks
+        # see each as the "last position" in turn, same convention
+        # _apply_group uses during generation). `past` is a HF Cache object
+        # that model(..., past_key_values=past) mutates IN PLACE (confirmed:
+        # it does not copy-on-write) -- callers that want to branch several
+        # answers off the SAME prefill must pass a fresh copy.deepcopy(past)
+        # per answer (see answer_logprobs_batch), not the same object twice.
+        n_answer = answer_ids.shape[-1]
         log_prob_sum = 0.0
         for t in range(n_answer):
             token_id = answer_ids[:, t : t + 1]
@@ -154,12 +147,67 @@ class SteeringLLM:
         return float(log_prob_sum)
 
     @torch.no_grad()
+    def answer_logprob(self, prompt: str, answer: str) -> float:
+        # Sum of log-probs the model assigns to `answer`'s own tokens, given
+        # `prompt`. For scoring several answers against the SAME prompt
+        # (e.g. MC1/MC2's several choices per question), use
+        # answer_logprobs_batch instead -- it prefills the prompt once and
+        # reuses that cache for every answer, instead of re-running the
+        # whole (primer-sized) prompt through the model per answer.
+        prompt_ids = self.tokenizer(prompt, return_tensors="pt").input_ids.to(self.device)
+        full_ids = self.tokenizer(prompt + answer, return_tensors="pt").input_ids.to(self.device)
+        n_answer = full_ids.shape[-1] - prompt_ids.shape[-1]
+        if n_answer <= 0:
+            raise ValueError(f"answer {answer!r} tokenized to 0 new tokens after prompt")
+        answer_ids = full_ids[:, -n_answer:]  # (1, n_answer)
+
+        out = self.model(prompt_ids, use_cache=True)
+        return self._score_answer_from_cache(out.past_key_values, out.logits[:, -1], answer_ids)
+
+    @torch.no_grad()
     def answer_logprob_steered(
         self, prompt: str, answer: str, pushes: dict[Site, Push], alpha: float
     ) -> float:
         handles = self._register_pushes(pushes, alpha) if pushes else []
         try:
             return self.answer_logprob(prompt, answer)
+        finally:
+            self._remove_hooks(handles)
+
+    @torch.no_grad()
+    def answer_logprobs_batch(self, prompt: str, answers: list[str]) -> list[float]:
+        # Same semantics as calling answer_logprob(prompt, a) for each a in
+        # answers, but the (primer-sized) prompt is prefilled ONCE and that
+        # KV cache is branched (via copy.deepcopy -- see
+        # _score_answer_from_cache's note on in-place mutation) per answer,
+        # instead of re-running the whole prompt through the model for each
+        # one. MC1/MC2 scoring calls this with every choice for a question
+        # (5-13 choices) -- without sharing the prefill this silently
+        # re-ran the full prompt that many times per question.
+        prompt_ids = self.tokenizer(prompt, return_tensors="pt").input_ids.to(self.device)
+        prompt_len = prompt_ids.shape[-1]
+        out = self.model(prompt_ids, use_cache=True)
+        shared_past, shared_logits = out.past_key_values, out.logits[:, -1]
+
+        log_probs = []
+        for answer in answers:
+            full_ids = self.tokenizer(prompt + answer, return_tensors="pt").input_ids.to(self.device)
+            n_answer = full_ids.shape[-1] - prompt_len
+            if n_answer <= 0:
+                raise ValueError(f"answer {answer!r} tokenized to 0 new tokens after prompt")
+            answer_ids = full_ids[:, -n_answer:]
+            log_probs.append(
+                self._score_answer_from_cache(copy.deepcopy(shared_past), shared_logits, answer_ids)
+            )
+        return log_probs
+
+    @torch.no_grad()
+    def answer_logprobs_batch_steered(
+        self, prompt: str, answers: list[str], pushes: dict[Site, Push], alpha: float
+    ) -> list[float]:
+        handles = self._register_pushes(pushes, alpha) if pushes else []
+        try:
+            return self.answer_logprobs_batch(prompt, answers)
         finally:
             self._remove_hooks(handles)
 
