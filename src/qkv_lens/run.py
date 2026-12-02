@@ -28,6 +28,7 @@ from src.eval.novita_judge import evaluate_rows, evaluate_true_info
 from src.eval.report import format_table
 from src.qkv_lens.utils.activations import capture_activations, load_activations, save_activations
 from src.qkv_lens.direction import make_direction
+from src.qkv_lens.fold_splits import load_or_compute_folds
 from src.qkv_lens.locate import make_locate
 from src.qkv_lens.utils.prompt import format_prompt, trim_response
 from src.qkv_lens.utils.tokenize import build_mc2_rows, build_tuning_rows
@@ -298,7 +299,15 @@ def run(cfg, qkv_lens_cfg, run_name: str, cache_dir: str) -> None:
     else:
         capability_texts, capability_corpus = None, None
 
-    fold_idxs = np.array_split(np.arange(len(questions)), qkv_lens_cfg.num_fold)
+    # Read from the canonical split file (shared with QKV-Lens/detector.py
+    # train --fold-split) rather than computing np.array_split inline --
+    # the detector trained for each fold must be trained on the EXACT same
+    # fold partition STEER uses, or the leakage this split exists to
+    # prevent creeps back in. See src/qkv_lens/fold_splits.py.
+    fold_idxs = [
+        np.array(fold) for fold in
+        load_or_compute_folds(cfg.dataset.name, len(questions), qkv_lens_cfg.num_fold)
+    ]
 
     # Pass 1: generation + MC/capability eval for every fold, HF model
     # resident. Pass 2: Ollama/Novita judging for every fold, HF model gone
