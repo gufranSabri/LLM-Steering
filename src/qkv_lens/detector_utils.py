@@ -216,6 +216,12 @@ def ensure_detector_trained(
     import shutil
 
     for f in qkv_run_dir.iterdir():
+        # QKV-Lens's own train.py snapshot_code() writes a code/ subdirectory
+        # alongside the checkpoint files -- not something detector_utils.py
+        # (which only ever reads best.pt/config.json/stats.json/split.json)
+        # needs promoted, and copy2 can't copy a directory anyway.
+        if f.is_dir():
+            continue
         shutil.copy2(f, run_dir / f.name)
     print(f"qkv_lens: trained and promoted detector to {run_dir}")
 
