@@ -25,7 +25,7 @@ from src.utils.metrics import compute_metrics, format_metrics
 from src.utils.progress import progress
 from src.utils.seed import pick_device, seed_everything
 from src.utils.snapshot import snapshot_code
-from src.utils.splits import make_split
+from src.utils.splits import make_fold_split, make_split
 
 logger = get_logger(__name__)
 
@@ -154,7 +154,10 @@ def log_model_repr(model) -> None:
         logger.info("  %s", line)
 
 
-def train(cfg: Config, dataset_name: str, run_name: str | None = None) -> dict:
+def train(
+    cfg: Config, dataset_name: str, run_name: str | None = None,
+    fold_split_path: str | None = None, fold: int | None = None,
+) -> dict:
     seed_everything(cfg.train.seed)
     device = pick_device()
 
@@ -174,18 +177,36 @@ def train(cfg: Config, dataset_name: str, run_name: str | None = None) -> dict:
         full.origin, len(full), 100 * np.mean(full.labels),
     )
 
-    logger.info(
-        "%s has no separate test corpus; carving out a %.0f%% stratified test slice",
-        dataset_name, 100 * cfg.train.test_fraction,
-    )
-
-    train_idx, val_idx, heldout_idx = make_split(
-        full.labels,
-        val_fraction=cfg.train.val_fraction,
-        test_fraction=cfg.train.test_fraction,
-        seed=cfg.train.seed,
-        cache=run_dir / "split.json",
-    )
+    if fold_split_path is not None:
+        # Fold-aware training (the steer-side leakage fix): train+val come
+        # ONLY from this fold's questions; this checkpoint is meant to
+        # steer the OTHER fold, so there's no held-out slice to carve out
+        # of THIS fold -- see make_fold_split's docstring.
+        logger.info(
+            "fold-split training: fold %d of %s (this detector trains ONLY on "
+            "this fold's questions; it steers the OTHER fold)",
+            fold, fold_split_path,
+        )
+        train_idx, val_idx, heldout_idx = make_fold_split(
+            full.records, fold_split_path, fold,
+            val_fraction=cfg.train.val_fraction, seed=cfg.train.seed,
+        )
+        (run_dir / "split.json").write_text(json.dumps({
+            "fold_split_path": str(fold_split_path), "fold": fold,
+            "train": train_idx, "val": val_idx, "test": heldout_idx,
+        }, indent=2))
+    else:
+        logger.info(
+            "%s has no separate test corpus; carving out a %.0f%% stratified test slice",
+            dataset_name, 100 * cfg.train.test_fraction,
+        )
+        train_idx, val_idx, heldout_idx = make_split(
+            full.labels,
+            val_fraction=cfg.train.val_fraction,
+            test_fraction=cfg.train.test_fraction,
+            seed=cfg.train.seed,
+            cache=run_dir / "split.json",
+        )
     logger.info("split        : train %d | val %d | heldout %d",
                 len(train_idx), len(val_idx), len(heldout_idx))
 

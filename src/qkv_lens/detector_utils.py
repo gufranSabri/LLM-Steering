@@ -163,6 +163,63 @@ def detector_run_name(model_alias: str, dataset_name: str, fold_i: int | None) -
     return base if fold_i is None else f"{base}_fold{fold_i}"
 
 
+QKV_LENS_ROOT = Path(os.environ.get("QKV_LENS_TRAINING_ROOT", "QKV-Lens"))
+
+
+def ensure_detector_trained(
+    model_alias: str, dataset_name: str, fold_i: int, n_questions: int, num_fold: int,
+) -> None:
+    # Auto-trains (via QKV-Lens/detector.py, a subprocess -- never imported,
+    # per this file's own standalone-ness) the fold_i detector if it isn't
+    # already promoted to detectors/. Since the fold split is canonical
+    # (src/qkv_lens/fold_splits.py, read by both sides), a detector trained
+    # here is trained on the EXACT fold run.py will later steer the OTHER
+    # fold with -- no separate bookkeeping needed to keep them in sync.
+    run_dir = DETECTORS_ROOT / detector_run_name(model_alias, dataset_name, fold_i)
+    if (run_dir / "best.pt").exists():
+        return
+
+    import subprocess
+
+    from src.qkv_lens.fold_splits import load_or_compute_folds, split_path
+
+    log_msg = f"qkv_lens: no detector at {run_dir}, training it now (QKV-Lens/detector.py)"
+    print(log_msg)
+
+    load_or_compute_folds(dataset_name, n_questions, num_fold)
+    fold_split = split_path(dataset_name, n_questions, num_fold).resolve()
+
+    config = QKV_LENS_ROOT / "configs" / dataset_name / f"{model_alias}.yaml"
+    if not config.exists():
+        raise FileNotFoundError(
+            f"no QKV-Lens config at {config} -- can't auto-train a detector for "
+            f"model_alias={model_alias!r}. Train manually or add that config."
+        )
+
+    qkv_run_name = f"{model_alias}_{dataset_name}_fold{fold_i}"
+    train_cmd = [
+        "python", "detector.py", "--config", str(config.resolve()), "train",
+        "--run-name", qkv_run_name, "--fold-split", str(fold_split), "--fold", str(fold_i),
+    ]
+    subprocess.run(train_cmd, cwd=QKV_LENS_ROOT, check=True)
+
+    other_fold = 1 - fold_i
+    test_cmd = [
+        "python", "detector.py", "--config", str(config.resolve()), "test",
+        "--checkpoint", f"runs/{qkv_run_name}/best.pt", "--dataset", dataset_name,
+        "--fold-split", str(fold_split), "--fold", str(other_fold),
+    ]
+    subprocess.run(test_cmd, cwd=QKV_LENS_ROOT, check=True)
+
+    qkv_run_dir = QKV_LENS_ROOT / "runs" / qkv_run_name
+    run_dir.mkdir(parents=True, exist_ok=True)
+    import shutil
+
+    for f in qkv_run_dir.iterdir():
+        shutil.copy2(f, run_dir / f.name)
+    print(f"qkv_lens: trained and promoted detector to {run_dir}")
+
+
 def load_detector(
     model_alias: str, dataset_name: str = "truthfulqa",
     fold_i: int | None = None, device: torch.device | None = None,

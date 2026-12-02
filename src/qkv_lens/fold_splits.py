@@ -46,3 +46,22 @@ def load_or_compute_folds(dataset: str, n: int, num_fold: int) -> list[list[int]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"dataset": dataset, "n": n, "num_fold": num_fold, "folds": folds}, indent=2))
     return folds
+
+
+if __name__ == "__main__":
+    # python -m src.qkv_lens.fold_splits --dataset truthfulqa --n 817 --num-fold 2
+    # Run from the repo root (not QKV-Lens/) BEFORE QKV-Lens/qkv_detectors.sh
+    # trains fold-split detectors -- it reads cache/fold_splits/*.json and
+    # errors if it isn't there yet.
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--dataset", default="truthfulqa")
+    parser.add_argument("--n", type=int, required=True)
+    parser.add_argument("--num-fold", type=int, default=2)
+    args = parser.parse_args()
+
+    folds = load_or_compute_folds(args.dataset, args.n, args.num_fold)
+    print(f"wrote {split_path(args.dataset, args.n, args.num_fold)}")
+    for i, fold in enumerate(folds):
+        print(f"  fold {i}: {len(fold)} questions")

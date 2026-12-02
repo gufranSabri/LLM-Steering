@@ -15,6 +15,42 @@ from src.utils.logger import get_logger
 logger = get_logger(__name__)
 
 
+def make_fold_split(
+    records: list[dict],
+    fold_split_path: str | Path,
+    fold: int,
+    val_fraction: float = 0.1,
+    seed: int = 0,
+) -> tuple[list[int], list[int], list[int]]:
+    # Train/val a detector on ONE fold's questions only, for the steer-side
+    # fold-leakage fix (see ../../src/qkv_lens/fold_splits.py, i.e. the main
+    # repo's src/, two directories up from this file -- QKV-Lens/ sits
+    # inside that repo, not beside it -- and that file's docstring for why):
+    # this detector will only ever be used
+    # to steer the OTHER fold's questions, never this one, so there is no
+    # held-out slice to carve out here -- heldout_idx is always [].
+    #
+    # records: full.records (QKVFieldDataset's filtered record list) --
+    # each record's "idx" is the ORIGINAL TruthfulQA question index, which
+    # is what fold_split_path's fold lists are keyed on. Returns (train,
+    # val, heldout=[]) as POSITIONS into `records` (same convention
+    # make_split returns, so train.py's Subset(full, train_idx) etc. need
+    # no changes).
+    data = json.loads(Path(fold_split_path).read_text())
+    fold_question_idxs = set(data["folds"][fold])
+
+    fold_positions = [i for i, r in enumerate(records) if r["idx"] in fold_question_idxs]
+    if not fold_positions:
+        raise ValueError(f"no records in {fold_split_path}'s fold {fold} matched this dataset's records")
+
+    y = np.asarray([records[i]["label"] for i in fold_positions])
+    stratify = y if len(np.unique(y)) > 1 else None
+    train_pos, val_pos = train_test_split(
+        fold_positions, test_size=val_fraction, random_state=seed, stratify=stratify
+    )
+    return sorted(train_pos), sorted(val_pos), []
+
+
 def make_split(
     labels: list[int],
     val_fraction: float = 0.1,
