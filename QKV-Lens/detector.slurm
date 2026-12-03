@@ -11,7 +11,7 @@
 #SBATCH --gpus-per-node=l40s:1
 #SBATCH --cpus-per-task=24
 #SBATCH --mem=24G
-#SBATCH --time=12:00:00
+#SBATCH --time=1-00:00:00
 
 set -uo pipefail
 
@@ -28,4 +28,12 @@ export HF_HOME=/home/ahmedubc/scratch/hf_cache
 
 bash scripts/install.sh --bleurt --baselines --ollama || exit 1
 
-bash qkv_detectors.sh
+# LABEL_MODE=ollama: truthfulqa's prompt_template is the exact steering-time
+# prompt (configs/truthfulqa/qwen2.5_7b_instruct.yaml), so its judge must
+# match steering-time's too (qwen3.8:27b via Ollama) -- the default "api"
+# mode would label with a different judge entirely, which is the exact
+# detector/judge mismatch that once made this detector score near-chance
+# on steering-time text (see docs/qkv_lens_improvement_plan.md Step 0).
+LABEL_MODE=ollama bash extract_all.sh
+bash train_all.sh
+bash train_truthfulqa_folds.sh

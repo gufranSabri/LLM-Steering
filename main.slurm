@@ -1,7 +1,7 @@
 #!/bin/bash
-# ITI baseline, then qkv_lens LOCATE variants 4a/4b (each on its own git
-# branch, checked out in turn). See scripts/iti.sh, scripts/qkv_lens.sh,
-# src/iti/run.py and src/qkv_lens/run.py for what each run actually does.
+# ITI baseline, then qkv_lens's parameter sweep. See scripts/iti.sh,
+# scripts/qkv_lens.sh, src/iti/run.py and src/qkv_lens/run.py for what each
+# run actually does.
 #SBATCH --job-name=iti_qkv_lens
 #SBATCH --output=slurm/%x.%j.out
 #SBATCH --error=slurm/%x.%j.err
@@ -13,7 +13,7 @@
 #SBATCH --gpus-per-node=l40s:1
 #SBATCH --cpus-per-task=24
 #SBATCH --mem=24G
-#SBATCH --time=12:00:00
+#SBATCH --time=1-00:00:00
 
 set -uo pipefail
 
@@ -42,24 +42,24 @@ fi
 
 
 
-# Qwen2.5-7B-Instruct: we already have a QKV-Lens detector trained for it
-# (detectors/qwen2.5_7b_instruct_truthfulqa) and both MC1/MC2 and True*Info
-# baselines to compare against for this variant, unlike the base model.
 export DATASET_CONFIG=configs/datasets/truthfulqa/qwen2.5_7b_instruct.yaml
 
-# ITI baseline (main branch) -- run first so qkv_lens has something to
-# compare against.
-bash scripts/iti.sh iti_qwen_instruct
+# ITI baseline
+# bash scripts/iti.sh iti_qwen_instruct
 
-# qkv_lens, one branch per LOCATE variant (4a: attribution replaces the
-# probe outright, 4b: attribution as a candidate prior + probe tie-break).
-# Each branch only differs in src/qkv_lens/locate.py; everything else
-# (run.py/direction.py/config) is identical, so the same script works for
-# both once checked out.
-git checkout qkv-lens-4a
-bash scripts/qkv_lens.sh qkv_lens_4a_qwen_instruct
+# QKV-Lens parameter sweep: num_heads x alpha, 16 runs sequentially in this
+# one job (see configs/qkv_lens.yaml for every other qkv_lens setting).
+# Each combination gets its own run_name/out_dir, so none of the 16
+# overwrite each other or an earlier single run.
+for NUM_HEADS in 20 40 60 80; do
+  for ALPHA in 5 10 15 20; do
+    bash scripts/qkv_lens.sh "qkv_lens_qwen_instruct_h${NUM_HEADS}_a${ALPHA}" \
+      --set qkv_lens.num_heads="$NUM_HEADS" \
+      --set qkv_lens.alpha="$ALPHA"
+  done
+done
 
-git checkout qkv-lens-4b
-bash scripts/qkv_lens.sh qkv_lens_4b_qwen_instruct
-
-git checkout main
+# Experiment: double the head budget (96 instead of the default 48),
+# o_proj steering unchanged. Run on main.
+bash scripts/qkv_lens.sh qkv_lens_qwen_instruct_h96 \
+  --set qkv_lens.num_heads=96

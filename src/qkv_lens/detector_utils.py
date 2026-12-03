@@ -20,9 +20,39 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-# Trailing-axis channel order on disk (QKV-Lens's own convention) --
-# load-bearing: a checkpoint's keep_channels indexes into this exact order.
+# Trailing-axis channel order on disk for a full QKV field (extract.source
+# == "qkv") -- load-bearing: a checkpoint's keep_channels indexes into this
+# exact order. A "q"-only (or hidden-states) field has 1 channel on disk
+# instead of 3; see channel_names_for_source below, mirroring QKV-Lens's own
+# src/data/dataset.py (n_channels_on_disk / is_hidden_states logic).
 PROJECTIONS = ("Q", "K", "V")
+HIDDEN_LIKE_CHANNELS = ("H",)  # stats/disk-channel key for "q" or "hidden-states(-normed)" sources
+
+
+def channel_names_for_source(source: str) -> tuple[str, ...]:
+    return PROJECTIONS if source == "qkv" else HIDDEN_LIKE_CHANNELS
+
+
+_SOURCE_TAGS = {"qkv": "qkv", "q": "q", "hidden-states": "hs", "hidden-states-normed": "hsn"}
+# Qwen2.5-7B-Instruct's own canonical n_segments per source -- must match
+# QKV-Lens/src/config.py's CANONICAL_N_SEGMENTS / CANONICAL_N_SEGMENTS_Q
+# exactly, since variant_dir_name below reproduces Config.variant_name()'s
+# "is this M actually non-default" check without importing QKV-Lens/.
+_CANONICAL_N_SEGMENTS = {"qkv": 4, "q": 28}
+
+
+def variant_dir_name(source: str, pool: str, n_segments: int, model_alias: str) -> str:
+    # Mirrors QKV-Lens/src/config.py's Config.variant_name() exactly (not
+    # imported, per this file's standalone-ness) -- the extracted field's
+    # data_root subdirectory is named by (source, pool, n_segments), "qkv" +
+    # mean + canonical M collapsing to "default".
+    parts = [_SOURCE_TAGS[source]]
+    if pool != "mean":
+        parts.append(pool)
+    if n_segments != _CANONICAL_N_SEGMENTS.get(source):
+        parts.append(f"M{n_segments}")
+    name = "_".join(parts)
+    return "default" if name == "qkv" else name
 
 DETECTORS_ROOT = Path(os.environ.get("QKV_LENS_DETECTORS_ROOT", "detectors"))
 DATA_ROOT = Path(os.environ.get("QKV_STEER_DATA_ROOT", "/scratch/ahmedubc/QKV-Steer-data"))
@@ -151,11 +181,12 @@ class QKVHalluDetector(nn.Module):
 @dataclass
 class LoadedDetector:
     model: QKVHalluDetector
-    stats: dict                 # {"Q": {"mean","std"}, "K": {...}, "V": {...}}
-    keep_channels: list[str] | None  # None = QKV
+    stats: dict                 # keyed by channel_names_for_source(source)
+    keep_channels: list[str] | None  # None = keep all; meaningless (must be None) when source != "qkv"
     n_segments: int
     geometry: dict               # as saved to QKV-Lens's geometry.json
     device: torch.device
+    source: str                  # cfg.extract.source this checkpoint was trained on ("qkv" or "q")
 
 
 def detector_run_name(model_alias: str, dataset_name: str, fold_i: int | None) -> str:
@@ -226,28 +257,17 @@ def ensure_detector_trained(
     print(f"qkv_lens: trained and promoted detector to {run_dir}")
 
 
-def load_detector(
-    model_alias: str, dataset_name: str = "truthfulqa",
-    fold_i: int | None = None, device: torch.device | None = None,
-) -> LoadedDetector:
-    # detectors/{model_alias}_{dataset_name}[_fold{fold_i}]/{best.pt, config.json, stats.json}.
-    # fold_i selects the detector trained on THAT fold's questions -- the
-    # caller must pass the OPPOSITE fold's index when steering (steering
-    # fold 1 uses fold_i=0's detector, which never saw fold 1's questions;
-    # see src/qkv_lens/locate.py's make_locate). fold_i=None loads the
-    # single non-fold-split detector (legacy/other uses).
+def load_detector_from_dir(run_dir: Path, device: torch.device | None = None) -> LoadedDetector:
+    # Loads a checkpoint from an explicit detectors/<name>/ directory,
+    # bypassing detector_run_name's {model_alias}_{dataset_name}[_fold]
+    # naming convention entirely -- for a one-off checkpoint under a name
+    # that convention doesn't cover.
     from src._vendor.seed import pick_device
 
     device = device or pick_device()
-    run_dir = DETECTORS_ROOT / detector_run_name(model_alias, dataset_name, fold_i)
     ckpt_path = run_dir / "best.pt"
     if not ckpt_path.exists():
-        raise FileNotFoundError(
-            f"no trained detector at {ckpt_path}. Train it first via "
-            f"QKV-Lens/qkv_detectors.sh (per-fold detectors; see its --fold-split "
-            f"support) and promote QKV-Lens/runs/{run_dir.name}/ to {run_dir}, "
-            f"or set QKV_LENS_DETECTORS_ROOT."
-        )
+        raise FileNotFoundError(f"no trained detector at {ckpt_path}")
 
     ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
     config_path = run_dir / "config.json"
@@ -266,14 +286,38 @@ def load_detector(
         n_segments=field_shape[1],
         geometry=cfg_dict.get("extract", {}),
         device=device,
+        source=cfg_dict.get("extract", {}).get("source", "qkv"),
     )
 
 
-def _normalize(field: torch.Tensor, stats: dict) -> torch.Tensor:
-    # field: (T, L, M, 3), channel axis in PROJECTIONS order (always 3 on
-    # disk, regardless of keep_channels -- that filtering happens after).
-    mean = torch.tensor([stats[p]["mean"] for p in PROJECTIONS], dtype=field.dtype).view(1, 1, 1, 3)
-    std = torch.tensor([stats[p]["std"] for p in PROJECTIONS], dtype=field.dtype).view(1, 1, 1, 3)
+def load_detector(
+    model_alias: str, dataset_name: str = "truthfulqa",
+    fold_i: int | None = None, device: torch.device | None = None,
+) -> LoadedDetector:
+    # detectors/{model_alias}_{dataset_name}[_fold{fold_i}]/{best.pt, config.json, stats.json}.
+    # fold_i selects the detector trained on THAT fold's questions -- the
+    # caller must pass the OPPOSITE fold's index when steering (steering
+    # fold 1 uses fold_i=0's detector, which never saw fold 1's questions;
+    # see src/qkv_lens/locate.py's make_locate). fold_i=None loads the
+    # single non-fold-split detector (legacy/other uses).
+    run_dir = DETECTORS_ROOT / detector_run_name(model_alias, dataset_name, fold_i)
+    if not (run_dir / "best.pt").exists():
+        raise FileNotFoundError(
+            f"no trained detector at {run_dir / 'best.pt'}. Train it first via "
+            f"QKV-Lens/train_truthfulqa_folds.sh (per-fold detectors; see its "
+            f"--fold-split support) and promote QKV-Lens/runs/{run_dir.name}/ "
+            f"to {run_dir}, or set QKV_LENS_DETECTORS_ROOT."
+        )
+    return load_detector_from_dir(run_dir, device=device)
+
+
+def _normalize(field: torch.Tensor, stats: dict, channel_names: tuple[str, ...]) -> torch.Tensor:
+    # field: (T, L, M, len(channel_names)), channel axis in channel_names
+    # order -- always the full on-disk channel count for this source,
+    # regardless of keep_channels (that filtering happens after).
+    n = len(channel_names)
+    mean = torch.tensor([stats[p]["mean"] for p in channel_names], dtype=field.dtype).view(1, 1, 1, n)
+    std = torch.tensor([stats[p]["std"] for p in channel_names], dtype=field.dtype).view(1, 1, 1, n)
     return (field - mean) / std.clamp(min=1e-6)
 
 
@@ -293,7 +337,11 @@ def load_examples(
     # trained on the OTHER fold, this has zero leakage regardless of which
     # questions are chosen. question_idxs=None (legacy) falls back to every
     # example not in the single-detector split.json's own train/val.
-    root = DATA_ROOT / dataset_name / model_alias / "default"
+    geom = detector.geometry
+    variant = variant_dir_name(
+        detector.source, geom.get("pool", "mean"), geom.get("n_segments") or detector.n_segments, model_alias,
+    )
+    root = DATA_ROOT / dataset_name / model_alias / variant
     manifest_path = root / "manifest.jsonl"
     if not manifest_path.exists():
         raise FileNotFoundError(
@@ -323,9 +371,10 @@ def load_examples(
     rng = np.random.default_rng(seed)
     chosen = rng.choice(len(held_out), size=min(n_examples, len(held_out)), replace=False)
 
+    channel_names = channel_names_for_source(detector.source)
     keep_idx = (
         None if detector.keep_channels is None
-        else [i for i, p in enumerate(PROJECTIONS) if p in detector.keep_channels]
+        else [i for i, p in enumerate(channel_names) if p in detector.keep_channels]
     )
 
     out = []
@@ -334,7 +383,7 @@ def load_examples(
         arr = np.load(root / rec["dir"] / "tokens.npy")
         field = torch.from_numpy(np.ascontiguousarray(arr)).float()
         field = field[1:]  # drop the prompt row; detector reads generated tokens only
-        field = _normalize(field, detector.stats)
+        field = _normalize(field, detector.stats, channel_names)
         if keep_idx is not None:
             field = field[..., keep_idx]
         images = field.permute(0, 3, 1, 2).contiguous()  # (T, L, M, C) -> (T, C, L, M)

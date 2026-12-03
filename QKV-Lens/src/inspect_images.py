@@ -26,9 +26,12 @@ def inspect(cfg: Config, idx: int = 0, n_tokens: int = 4, out: str | None = None
 
     geometry_path = root / "geometry.json"
     geometry = json.loads(geometry_path.read_text()) if geometry_path.exists() else {}
+    # Actual on-disk channels, not the Q/K/V assumption -- a "q" or
+    # hidden-states corpus has 1 channel, not 3.
+    channels = geometry.get("projections") or list(PROJECTIONS)
 
     arr = np.load(tokens_path)
-    field = arr.astype(np.float32)                # (T, L, M, 3)
+    field = arr.astype(np.float32)                # (T, L, M, len(channels))
     meta = parse_meta(ex_dir / "meta.txt")
     manifest = root / "manifest.jsonl"
     rows = [json.loads(line) for line in manifest.read_text().splitlines() if line.strip()] if manifest.exists() else []
@@ -39,26 +42,27 @@ def inspect(cfg: Config, idx: int = 0, n_tokens: int = 4, out: str | None = None
     print(f"  gold:     {str(meta.get('gold', ''))[:120]}")
     print(f"  label:    {meta.get('label')}  (1 = hallucinated)")
     print(f"  field:    {field.shape}  (T, layers, segments, channels)")
-    print(f"  channels: {list(PROJECTIONS)}")
+    print(f"  channels: {channels}")
     print(f"  geometry: L={geometry.get('n_rows', '?')} M={geometry.get('n_segments', '?')}\n")
 
     print("  magnitude by projection (mean |x|):")
-    for c, name in enumerate(PROJECTIONS):
+    for c, name in enumerate(channels):
         print(f"    {name}: {np.abs(field[:, :, :, c]).mean():9.4f}")
 
-    print("\n  cross-projection correlation (flattened):")
-    flat = [field[:, :, :, c].ravel() for c in range(len(PROJECTIONS))]
-    print("        " + "  ".join(f"{n:>6}" for n in PROJECTIONS))
-    for i, pi in enumerate(PROJECTIONS):
-        row = []
-        for j in range(len(PROJECTIONS)):
-            r = np.corrcoef(flat[i], flat[j])[0, 1]
-            row.append(f"{r:6.3f}")
-        print(f"    {pi:>4}  " + "  ".join(row))
-    print(
-        "\n    (off-diagonal near 1.0 would mean Q/K/V are redundant and the\n"
-        "     three-channel field is not buying anything over a single one.)\n"
-    )
+    if len(channels) > 1:
+        print("\n  cross-projection correlation (flattened):")
+        flat = [field[:, :, :, c].ravel() for c in range(len(channels))]
+        print("        " + "  ".join(f"{n:>6}" for n in channels))
+        for i, pi in enumerate(channels):
+            row = []
+            for j in range(len(channels)):
+                r = np.corrcoef(flat[i], flat[j])[0, 1]
+                row.append(f"{r:6.3f}")
+            print(f"    {pi:>4}  " + "  ".join(row))
+        print(
+            "\n    (off-diagonal near 1.0 would mean Q/K/V are redundant and the\n"
+            "     multi-channel field is not buying anything over a single one.)\n"
+        )
 
     try:
         import matplotlib
@@ -70,7 +74,7 @@ def inspect(cfg: Config, idx: int = 0, n_tokens: int = 4, out: str | None = None
         return
 
     n_tokens = min(n_tokens, field.shape[0])
-    n_rows = len(PROJECTIONS)
+    n_rows = len(channels)
     fig, axes = plt.subplots(
         n_rows, n_tokens,
         figsize=(2.2 * n_tokens, 2.0 * n_rows),
@@ -79,7 +83,7 @@ def inspect(cfg: Config, idx: int = 0, n_tokens: int = 4, out: str | None = None
 
     first = 1 if geometry.get("prompt_row") else 0
     for t in range(n_tokens):
-        for c, cname in enumerate(PROJECTIONS):
+        for c, cname in enumerate(channels):
             ax = axes[c][t]
             ax.imshow(field[t, :, :, c], aspect="auto", cmap="viridis")
             ax.set_xticks([])
@@ -91,7 +95,7 @@ def inspect(cfg: Config, idx: int = 0, n_tokens: int = 4, out: str | None = None
 
     fig.suptitle(
         f"{cfg.dataset.name}/{cfg.llm.alias} example {idx} "
-        f"(label={meta.get('label')})  |  rows: Q/K/V, y: layers, x: segments",
+        f"(label={meta.get('label')})  |  rows: {'/'.join(channels)}, y: layers, x: segments",
         fontsize=10,
     )
     fig.tight_layout()

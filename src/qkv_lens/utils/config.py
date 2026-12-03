@@ -1,8 +1,8 @@
 # qkv_lens's own method config -- loaded separately from src.config.Config
 # (which only knows about llm/dataset/data_root); every method under src/
 # follows this same split. Hyperparameters here mirror src/iti/utils/config.py
-# exactly (same STEER/DIRECTION as ITI, per design); the two
-# attribution_* fields are qkv_lens's own addition, needed only by LOCATE.
+# exactly (same STEER/DIRECTION as ITI, per design); attribution_n_examples
+# is qkv_lens's own addition, needed only by LOCATE.
 
 from __future__ import annotations
 
@@ -29,7 +29,6 @@ class QkvLensConfig:
     eval_mc: bool = False          # score MC1/MC2 (judge-free, but adds its own compute)
     eval_capability: bool = False  # score CE/KL on the capability corpus (ditto)
     attribution_n_examples: int = 100  # held-out QKV-Lens examples IG attribution runs over
-    attribution_n_candidates: int = 96  # 4b only: candidate pool size before probe tie-break
 
     def validate(self) -> None:
         if self.num_heads < 1:
@@ -48,8 +47,6 @@ class QkvLensConfig:
             raise ValueError(f"qkv_lens.judge_backend must be 'ollama' or 'novita', got {self.judge_backend!r}")
         if self.attribution_n_examples < 1:
             raise ValueError("qkv_lens.attribution_n_examples must be >= 1")
-        if self.attribution_n_candidates < self.num_heads:
-            raise ValueError("qkv_lens.attribution_n_candidates must be >= num_heads")
 
 
 def load_config(

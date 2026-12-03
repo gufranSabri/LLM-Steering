@@ -1,11 +1,11 @@
-# LOCATE (branch 4a): direct drop-in replacement for ITI's probe-accuracy
-# ranking. Instead of training a logistic probe per (layer, head) on mc2
-# activations, this loads a QKV-Lens detector trained on the OPPOSITE fold
-# (never saw this fold's questions), runs Integrated Gradients attribution
-# over a sample of THIS fold's own test questions (the ones about to be
-# steered), aggregates into one score per (layer, segment), and takes the
-# top-K exactly as ITI does (np.argsort on the score array). See
-# docs/qkv_lens_for_locate.md §4a.
+# LOCATE: direct drop-in replacement for ITI's probe-accuracy ranking.
+# Instead of training a logistic probe per (layer, head) on mc2 activations,
+# this loads a QKV-Lens detector trained on the OPPOSITE fold (never saw
+# this fold's questions), runs Integrated Gradients attribution over a
+# sample of THIS fold's own test questions (the ones about to be steered),
+# aggregates into one score per (layer, segment), and takes the top-K
+# exactly as ITI does (np.argsort on the score array). See
+# docs/qkv_lens_for_locate.md.
 #
 # Fold-aware by construction (num_fold must be 2, enforced below): fold i's
 # STEER uses detector_{1-i}, attribution computed over fold i's own test
@@ -16,15 +16,13 @@
 # training set). See src/qkv_lens/fold_splits.py and
 # src/qkv_lens/detector_utils.py's ensure_detector_trained.
 #
-# GQA handling: a QKV-Lens "segment" is one query head when
-# n_segments == num_heads (no GQA mismatch, e.g. llama2_7b,
-# llama3.1_8b_instruct), but one KV-head GROUP when n_segments ==
-# num_kv_heads (Qwen's GQA models, where num_heads doesn't divide D_kv).
-# In the GQA case, each segment's score is broadcast to every query head in
-# that group -- the `n_heads // n_kv_heads` query heads sharing one KV group
-# are tied to the same attribution score, since the detector never saw them
-# separately (see docs/qkv_lens_for_locate.md §3 for why this is a real
-# architectural coarsening, not a pooling artifact to paper over).
+# The detector is trained with extract.source="q" (Q-only), at
+# n_segments == num_heads for every model this repo targets -- a segment
+# *is* one query head, exactly, so per_query_head_scores below is always
+# the identity (no GQA broadcasting needed; see QKV-Lens/src/config.py's
+# CANONICAL_N_SEGMENTS_Q). Kept general rather than hardcoded to the
+# identity case so a source="qkv" detector (narrower KV-head segments
+# under GQA) would still work if ever used instead.
 #
 # make_locate(...) returns locate(llm) -> list[Site], the exact signature
 # SteeringLLM.run_fold() calls -- every method's locate.py exports a
@@ -70,7 +68,7 @@ def mean_attribution_scores(
         )
 
     acc = None
-    for images, mask, _label in progress(examples, desc="qkv_lens attribution (4a)", ncols=100):
+    for images, mask, _label in progress(examples, desc="qkv_lens attribution", ncols=100):
         attr = attribution_field(detector, images, mask)  # (L, M)
         acc = attr.numpy() if acc is None else acc + attr.numpy()
     return acc / len(examples), detector.n_segments
@@ -102,7 +100,7 @@ def make_locate(cfg, qkv_lens_cfg, fold_i: int, test_idxs, n_questions: int):
     # own test question indices. Returns locate(llm) -> list[Site].
     if qkv_lens_cfg.num_fold != 2:
         raise NotImplementedError(
-            f"qkv_lens 4a's opposite-fold detector scheme requires num_fold == 2, got {qkv_lens_cfg.num_fold}"
+            f"qkv_lens's opposite-fold detector scheme requires num_fold == 2, got {qkv_lens_cfg.num_fold}"
         )
     detector_fold_i = 1 - fold_i
     question_idxs = [int(i) for i in test_idxs]

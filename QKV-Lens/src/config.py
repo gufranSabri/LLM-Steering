@@ -21,11 +21,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG = REPO_ROOT / "configs" / "default.yaml"
 
 VALID_SCHEMES = ("exact_match", "bleurt", "llm_judge", "ollama_judge")
-VALID_SOURCES = ("qkv", "hidden-states", "hidden-states-normed")
+VALID_SOURCES = ("qkv", "q", "hidden-states", "hidden-states-normed")
 VALID_COLLAPSE_AXES = ("M", "L", "channels")
 VALID_TOKEN_ROWS = ("generated", "prompt", "all")
 DEFAULT_VARIANT = "default"
-SOURCE_TAGS = {"qkv": "qkv", "hidden-states": "hs", "hidden-states-normed": "hsn"}
+SOURCE_TAGS = {"qkv": "qkv", "q": "q", "hidden-states": "hs", "hidden-states-normed": "hsn"}
 # What `extract --variants all` saves on top of the config's own variant.
 ALL_VARIANTS = (
     "qkv_M8", "qkv_M16", "qkv_M64", "qkv_M128",
@@ -38,15 +38,25 @@ ALL_VARIANTS = (
 # reason (not an ablation override) -- lets dataset_dir_for tell "this
 # model's one true n_segments" apart from an ablation variant's M.
 #
-# n_segments = num_heads for a model with no GQA (D_q == D_kv, so num_heads
-# divides both evenly); n_segments = num_kv_heads for a GQA model where
-# num_heads doesn't divide D_kv (e.g. Qwen2.5-7B: 28 heads but D_kv=512,
-# 512 % 28 != 0, while num_kv_heads=4 divides both D_q=3584 and D_kv=512).
+# source="qkv": n_segments = num_heads for a model with no GQA (D_q == D_kv,
+# so num_heads divides both evenly); n_segments = num_kv_heads for a GQA
+# model where num_heads doesn't divide D_kv (e.g. Qwen2.5-7B: 28 heads but
+# D_kv=512, 512 % 28 != 0, while num_kv_heads=4 divides both D_q=3584 and
+# D_kv=512).
+#
+# source="q": no K/V in the field, so no GQA constraint -- always num_heads,
+# giving true per-query-head attribution resolution.
 CANONICAL_N_SEGMENTS: dict[str, int] = {
     "llama2_7b": 32,               # = num_heads (no GQA)
     "llama3.1_8b_instruct": 32,    # = num_heads (no GQA)
     "qwen2.5_7b": 4,               # = num_kv_heads (GQA)
     "qwen2.5_7b_instruct": 4,      # = num_kv_heads (GQA)
+}
+CANONICAL_N_SEGMENTS_Q: dict[str, int] = {
+    "llama2_7b": 32,
+    "llama3.1_8b_instruct": 32,
+    "qwen2.5_7b": 28,
+    "qwen2.5_7b_instruct": 28,
 }
 
 
@@ -168,7 +178,8 @@ class Config:
         parts = [SOURCE_TAGS[e.source]]
         if e.pool != "mean":
             parts.append(e.pool)
-        if e.n_segments is not None and e.n_segments != CANONICAL_N_SEGMENTS.get(llm_alias or self.llm.alias):
+        canonical = (CANONICAL_N_SEGMENTS_Q if e.source == "q" else CANONICAL_N_SEGMENTS).get(llm_alias or self.llm.alias)
+        if e.n_segments is not None and e.n_segments != canonical:
             parts.append(f"M{e.n_segments}")
         name = "_".join(parts)
         return DEFAULT_VARIANT if name == "qkv" else name
@@ -183,6 +194,7 @@ class Config:
             if tokens[0] not in tags:
                 raise ValueError(f"variant {name!r} must start with one of {sorted(tags)}")
             source = tags[tokens[0]]
+            n_segments = (CANONICAL_N_SEGMENTS_Q if source == "q" else CANONICAL_N_SEGMENTS).get(self.llm.alias)
             for tok in tokens[1:]:
                 if tok in POOL_MODES:
                     pool = tok

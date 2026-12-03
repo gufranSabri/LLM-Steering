@@ -11,4 +11,3 @@ qkv_lens:
   capability_n_examples: 200   # held-out corpus size for the CE/KL side-check
   eval_mc: true                 # MC1/MC2 is the metric REAL's own release actually reports
   attribution_n_examples: 100   # held-out QKV-Lens examples IG attribution runs over
-  attribution_n_candidates: 96  # 4b only: candidate pool size before probe tie-break

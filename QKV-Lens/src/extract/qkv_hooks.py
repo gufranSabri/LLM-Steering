@@ -54,26 +54,28 @@ class ModelGeometry:
             f"head_dim={self.head_dim} D_q={self.d_q} D_kv={self.d_kv}"
         )
 
-    def valid_n_segments(self) -> list[int]:
-        # Segment counts dividing every projection's feature dim (their gcd).
-        # Qwen2.5-7B (L=28, D_kv=512) has no valid M == its layer count.
+    def valid_n_segments(self, views: tuple[str, ...] = VIEWS) -> list[int]:
+        # Segment counts dividing every requested projection's feature dim
+        # (their gcd). Qwen2.5-7B (L=28, D_kv=512) has no valid M == its
+        # layer count for views=("Q","K","V"); views=("Q",) has no D_kv
+        # constraint at all.
         from math import gcd
 
         g = 0
-        for view in VIEWS:
+        for view in views:
             g = gcd(g, self.feature_dim(view))
         return [d for d in range(1, g + 1) if g % d == 0]
 
-    def check_n_segments(self, n_segments: int) -> None:
+    def check_n_segments(self, n_segments: int, views: tuple[str, ...] = VIEWS) -> None:
         bad = [
             (v, self.feature_dim(v))
-            for v in VIEWS
+            for v in views
             if self.feature_dim(v) % n_segments != 0
         ]
         if not bad:
             return
 
-        valid = self.valid_n_segments()
+        valid = self.valid_n_segments(views)
         nearby = sorted(valid, key=lambda d: abs(d - n_segments))[:6]
         detail = ", ".join(f"{v} has D={d}" for v, d in bad)
         raise ValueError(
@@ -211,9 +213,11 @@ class QKVCapture:
 
 
 @contextmanager
-def qkv_hooks(model, batch_size: int = 1, capture_normed_inputs: bool = False):
-    # Attaches Q/K/V hooks for the context's duration; recording starts OFF so
-    # a prefill pass can run unrecorded (capture_all toggles _recording).
+def qkv_hooks(model, batch_size: int = 1, capture_normed_inputs: bool = False, capture_views: tuple[str, ...] = VIEWS):
+    # Attaches hooks for capture_views only, for the context's duration;
+    # recording starts OFF so a prefill pass can run unrecorded (capture_all
+    # toggles _recording). capture_views defaults to all of Q/K/V; pass
+    # ("Q",) to skip hooking k_proj/v_proj entirely (source="q").
     # capture_normed_inputs adds view "N": q_proj's input, i.e. the layer's pre-attention norm output.
     geom = read_geometry(model)
     layers = get_decoder_layers(model)
@@ -222,7 +226,7 @@ def qkv_hooks(model, batch_size: int = 1, capture_normed_inputs: bool = False):
             f"config says {geom.n_layers} layers but found {len(layers)} modules"
         )
 
-    views = (*VIEWS, "N") if capture_normed_inputs else VIEWS
+    views = (*capture_views, "N") if capture_normed_inputs else capture_views
     capture = QKVCapture(n_layers=geom.n_layers, views=views, batch_size=batch_size)
     handles = []
 
@@ -238,7 +242,7 @@ def qkv_hooks(model, batch_size: int = 1, capture_normed_inputs: bool = False):
 
     try:
         for layer_idx in range(geom.n_layers):
-            for view in VIEWS:
+            for view in capture_views:
                 proj = get_projection(model, layer_idx, view)
                 handles.append(proj.register_forward_hook(make_hook(view, layer_idx)))
             if capture_normed_inputs:
@@ -287,6 +291,7 @@ def capture_all(
     capture_generate_outputs: bool = False,
     capture_hidden_states: bool = False,
     capture_normed_hidden_states: bool = False,
+    capture_views: tuple[str, ...] = VIEWS,
 ) -> list[tuple[dict[str, torch.Tensor], torch.Tensor]] | list[tuple[dict, torch.Tensor, dict]]:
     # Greedy-generates and captures per-layer Q/K/V for every generated token.
     # Drives the decode loop by hand (not model.generate) since generate()
@@ -313,6 +318,10 @@ def capture_all(
     # activations["Q"] is (1 + T_i, L, D_q), ["K"]/["V"] are (1 + T_i, L, D_kv):
     # row 0 is the prompt's last position, row t + 1 is generated token t. T_i
     # varies per row (own EOS or max_new_tokens), so results are not a padded tensor.
+    #
+    # capture_views restricts which of Q/K/V get hooked at all (source="q"
+    # passes ("Q",) to skip k_proj/v_proj capture entirely); row_out below
+    # only includes the requested views, not all of VIEWS.
     if input_ids.ndim != 2:
         raise ValueError(f"expected input_ids (B, prompt_len), got {tuple(input_ids.shape)}")
 
@@ -337,7 +346,9 @@ def capture_all(
     want_hidden = capture_hidden_states or capture_normed_hidden_states
     decode_kwargs = {**extra_kwargs, "output_hidden_states": True} if want_hidden else extra_kwargs
 
-    with qkv_hooks(model, batch_size=B, capture_normed_inputs=capture_normed_hidden_states) as capture:
+    with qkv_hooks(
+        model, batch_size=B, capture_normed_inputs=capture_normed_hidden_states, capture_views=capture_views,
+    ) as capture:
         # ---- PREFILL: consume the prompt. Only its last position is kept (row 0). ----
         capture._recording = False
         capture._prefill = True
@@ -419,7 +430,7 @@ def capture_all(
         capture._recording = False
 
     if all(not g for g in generated):
-        views = (*VIEWS, *(["H"] if capture_hidden_states else []),
+        views = (*capture_views, *(["H"] if capture_hidden_states else []),
                  *(["HN"] if capture_normed_hidden_states else []))
         empty = [
             ({v: torch.empty(0) for v in views}, torch.empty(0, dtype=torch.long))
@@ -450,7 +461,7 @@ def capture_all(
                 rows[view] = torch.cat([prompt_rows[view][i : i + 1], tensor])
             if want_hidden:
                 rows["H"] = torch.cat([prompt_hidden[i : i + 1], torch.stack(step_hidden[i])])
-        row_out = {view: rows.get(view, torch.empty(0)) for view in VIEWS}
+        row_out = {view: rows.get(view, torch.empty(0)) for view in capture_views}
         if capture_hidden_states:
             row_out["H"] = rows.get("H", torch.empty(0))
         if capture_normed_hidden_states:

@@ -1,13 +1,14 @@
 # triviaqa x Qwen/Qwen2.5-7B-Instruct   [QKV-Steer setting]
 # geometry: L=28  n_heads=28 n_kv_heads=4 head_dim=128 -> D_q=3584 D_kv=512
-# GQA: num_heads=28 does NOT divide D_kv=512 (512 % 28 != 0), so n_segments
-# uses num_kv_heads=4 instead (divides both D_q=3584 and D_kv=512 evenly).
+# Q-only: no K/V in the field, so no GQA constraint -- n_segments=28 =
+# num_heads, true per-query-head attribution resolution.
 llm:
   name: Qwen/Qwen2.5-7B-Instruct
   alias: qwen2.5_7b_instruct
 
 extract:
-  n_segments: 4  # = num_kv_heads (GQA)
+  source: q
+  n_segments: 28  # = num_heads (no GQA constraint on Q alone)
 
 dataset:
   name: triviaqa

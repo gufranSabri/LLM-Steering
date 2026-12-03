@@ -402,9 +402,9 @@ def run_extraction(
         for name, c in variant_cfgs.items():
             source, pool = c.extract.source, c.extract.pool
             n_segments = c.extract.n_segments or geom.n_layers
-            if source == "qkv":
+            if source in ("qkv", "q"):
                 try:
-                    geom.check_n_segments(n_segments)
+                    geom.check_n_segments(n_segments, views=("Q",) if source == "q" else VIEWS)
                 except ValueError as e:
                     raise ValueError(f"variant {name}: {e}") from e
             elif geom.hidden_size % n_segments != 0:
@@ -413,7 +413,7 @@ def run_extraction(
                     f"divide hidden_size={geom.hidden_size}"
                 )
             specs[name] = (source, pool, n_segments)
-            projections = list(PROJECTIONS) if source == "qkv" else ["H"]
+            projections = ["Q"] if source == "q" else list(PROJECTIONS) if source == "qkv" else ["H"]
             logger.info(
                 "variant %-10s %s, %s pool, field %d layers x %d segments x %d channel(s)",
                 name, source, pool, n_rows, n_segments, len(projections),
@@ -436,6 +436,10 @@ def run_extraction(
             )
         want_hidden = any(source == "hidden-states" for source, _, _ in specs.values())
         want_normed = any(source == "hidden-states-normed" for source, _, _ in specs.values())
+        # Union of views any requested variant needs; "q" only needs Q, "qkv"
+        # needs all three -- hidden-states variants need neither (want_hidden/
+        # want_normed captured separately below).
+        capture_views = ("Q",) if all(source != "qkv" for source, _, _ in specs.values()) else VIEWS
 
         if want_hallushift:
             hs_dir.mkdir(parents=True, exist_ok=True)
@@ -478,6 +482,7 @@ def run_extraction(
                 capture_generate_outputs=want_hallushift,
                 capture_hidden_states=want_hidden,
                 capture_normed_hidden_states=want_normed,
+                capture_views=capture_views,
             )
 
             for ex, row_out in zip(batch, batch_out):
@@ -522,6 +527,8 @@ def run_extraction(
                 for name, (source, pool, n_segments) in specs.items():
                     if source == "qkv":
                         field = build_feature_field(activations, n_segments=n_segments, pool=pool)
+                    elif source == "q":
+                        field = build_hidden_states_field(activations["Q"], n_segments=n_segments, pool=pool)
                     else:
                         field = build_hidden_states_field(
                             activations["H" if source == "hidden-states" else "HN"],

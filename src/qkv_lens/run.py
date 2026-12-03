@@ -3,8 +3,8 @@
 # average across folds. Identical to src/iti/run.py except LOCATE: ITI trains
 # a probe per (layer, head) on mc2_batch; qkv_lens instead ranks heads via a
 # QKV-Lens detector's Integrated Gradients attribution (see
-# src/qkv_lens/locate.py for which of 4a/4b/4c this branch implements).
-# DIRECTION, STEER, and the eval pipeline are untouched copies of ITI's own.
+# src/qkv_lens/locate.py). DIRECTION, STEER, and the eval pipeline are
+# untouched copies of ITI's own.
 #
 # This is the one method-specific orchestration function main.py calls --
 # everything generic (generation, hook registration) lives in
