@@ -437,9 +437,13 @@ def signed_gradient_field(detector: LoadedDetector, images: torch.Tensor, mask: 
     images_b = images.unsqueeze(0).to(device).clone().requires_grad_(True)  # (1, T, C, L, M)
     mask_b = mask.unsqueeze(0).to(device)
 
-    logit = model(images_b, mask_b)
-    model.zero_grad(set_to_none=True)
-    logit.sum().backward()
+    # cuDNN's RNN backward requires the forward to have run in training
+    # mode, which this (eval-mode) detector's BiLSTM never does -- same fix
+    # attribution_field already applies to its own IG loop.
+    with torch.backends.cudnn.flags(enabled=False):
+        logit = model(images_b, mask_b)
+        model.zero_grad(set_to_none=True)
+        logit.sum().backward()
 
     grad = images_b.grad.detach().squeeze(0)  # (T, C, L, M)
     grad = grad[mask]                          # real tokens only
