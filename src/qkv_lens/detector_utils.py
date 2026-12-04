@@ -423,3 +423,24 @@ def attribution_field(
     attribution = (diff * avg_grad).squeeze(0)  # (T, C, L, M)
     attribution = attribution[mask]              # real tokens only
     return attribution.abs().mean(dim=(0, 1)).detach().cpu()  # (L, M)
+
+
+def signed_gradient_field(detector: LoadedDetector, images: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
+    # images: (T, C, L, M), mask: (T,) -> returns (L, M), the plain SIGNED
+    # gradient of the detector logit w.r.t. the standardized input cells, at
+    # the actual input (not integrated, no baseline) -- this is d(3c)'s own
+    # ingredient, distinct from attribution_field's |IG| map: "a plain
+    # gradient at delta=0 is the right object here, not IG, because the
+    # question is the local first-order effect of a small push" (see
+    # docs/qkv_lens_for_direction.md section 3b).
+    model, device = detector.model, detector.device
+    images_b = images.unsqueeze(0).to(device).clone().requires_grad_(True)  # (1, T, C, L, M)
+    mask_b = mask.unsqueeze(0).to(device)
+
+    logit = model(images_b, mask_b)
+    model.zero_grad(set_to_none=True)
+    logit.sum().backward()
+
+    grad = images_b.grad.detach().squeeze(0)  # (T, C, L, M)
+    grad = grad[mask]                          # real tokens only
+    return grad.mean(dim=(0, 1)).detach().cpu()  # (L, M), signed

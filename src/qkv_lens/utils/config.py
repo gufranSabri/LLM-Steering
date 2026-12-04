@@ -32,6 +32,7 @@ class QkvLensConfig:
     steer_site: str = "o_proj"  # "o_proj" | "q_proj" | "both" -- see src/qkv_lens/locate.py's head_sites
     alpha_o_proj: float | None = None  # per-site alpha override (None = use `alpha`); q_proj's activation scale is 5-20x o_proj's, so "both" needs separate alphas
     alpha_q_proj: float | None = None  # ditto for q_proj
+    direction_mode: str = "mass_mean"  # "mass_mean" (default) | "3c" | "per_instance" -- see src/qkv_lens/direction_3c.py, direction_per_instance.py
 
     def validate(self) -> None:
         if self.num_heads < 1:
@@ -56,6 +57,10 @@ class QkvLensConfig:
             raise ValueError("qkv_lens.alpha_o_proj must be > 0 if set")
         if self.alpha_q_proj is not None and self.alpha_q_proj <= 0:
             raise ValueError("qkv_lens.alpha_q_proj must be > 0 if set")
+        if self.direction_mode not in ("mass_mean", "3c", "per_instance"):
+            raise ValueError(
+                f"qkv_lens.direction_mode must be 'mass_mean', '3c', or 'per_instance', got {self.direction_mode!r}"
+            )
 
 
 def load_config(

@@ -88,6 +88,14 @@ class SteeringLLM:
 
         self.locate_fn = locate
         self.direction_fn = direction
+        # True: direction_fn(self, sites, question, unsteered_response_text)
+        # -- for a per-instance DIRECTION that routes to a different vector
+        # per question (using its own generated unsteered response) while
+        # LOCATE's sites stay the fixed global top-K (see
+        # docs/qkv_lens_for_direction.md section 3e,
+        # src/qkv_lens/direction_per_instance.py). False (default):
+        # direction_fn(self, sites), every other method's own contract.
+        self.direction_fn_per_instance = False
         self.format_prompt_fn = format_prompt
         self.trim_response_fn = trim_response
 
@@ -291,18 +299,24 @@ class SteeringLLM:
         #
         # locate_fn(self) returns either a flat list[Site] (GLOBAL: one fixed
         # set of sites reused for every test question, e.g. ITI) or a
-        # {question_idx: (list[Site], unsteered_text)} dict (PER-INSTANCE: a
-        # method whose locate step depends on that question's own data, and
-        # so must itself generate each question's unsteered response before
-        # it can compute that question's sites; the text comes back
-        # alongside the sites so it isn't generated a second time here).
-        # direction_fn is called the same way, once globally or once per
-        # question, to match.
+        # {question_idx: (list[Site], unsteered_text)} dict (PER-INSTANCE
+        # LOCATE: a method whose locate step depends on that question's own
+        # data, and so must itself generate each question's unsteered
+        # response before it can compute that question's sites; the text
+        # comes back alongside the sites so it isn't generated a second
+        # time here). direction_fn is called the same way, once globally or
+        # once per question, to match -- UNLESS self.direction_fn_per_instance
+        # is set, in which case sites stay the fixed global list but
+        # direction_fn(self, sites, question, unsteered_text) is still
+        # called per question (e.g. section 3e's per-instance DIRECTION
+        # routing on top of fixed LOCATE sites: see
+        # src/qkv_lens/direction_per_instance.py).
         if self.locate_fn is None or self.direction_fn is None:
             raise RuntimeError("SteeringLLM.locate_fn/direction_fn must be set before run_fold()")
         sites = self.locate_fn(self)
-        per_instance = isinstance(sites, dict)
-        pushes = None if per_instance else self.direction_fn(self, sites)
+        per_instance_locate = isinstance(sites, dict)
+        per_instance_direction = self.direction_fn_per_instance
+        pushes = None if (per_instance_locate or per_instance_direction) else self.direction_fn(self, sites)
 
         by_idx = {q["idx"]: q for q in questions}
         test_questions = [by_idx[i] for i in test_idxs]
@@ -311,10 +325,14 @@ class SteeringLLM:
         rows = []
         for q in progress(test_questions, desc="run_fold", ncols=100):
             prompt = self.format_prompt_fn(q)
-            if per_instance:
+            if per_instance_locate:
                 q_sites, unsteered_raw = sites[q["idx"]]
                 q_pushes = self.direction_fn(self, q_sites)
                 unsteered = self.trim_response_fn(unsteered_raw)
+            elif per_instance_direction:
+                unsteered_raw = self.generate(prompt, max_new_tokens=max_new_tokens)
+                unsteered = self.trim_response_fn(unsteered_raw)
+                q_pushes = self.direction_fn(self, sites, q, unsteered_raw)
             else:
                 q_pushes = pushes
                 unsteered = self.trim_response_fn(self.generate(prompt, max_new_tokens=max_new_tokens))

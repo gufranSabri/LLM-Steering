@@ -27,7 +27,10 @@ from src.eval.mc_score import evaluate_mc
 from src.eval.novita_judge import evaluate_rows, evaluate_true_info
 from src.eval.report import format_table
 from src.qkv_lens.utils.activations import capture_activations, load_activations, save_activations
+from src.qkv_lens.detector_utils import load_detector
 from src.qkv_lens.direction import make_direction
+from src.qkv_lens.direction_3c import make_direction_3c
+from src.qkv_lens.direction_per_instance import make_direction_per_instance
 from src.qkv_lens.fold_splits import load_or_compute_folds
 from src.qkv_lens.locate import make_locate
 from src.qkv_lens.utils.prompt import format_prompt, trim_response
@@ -196,7 +199,42 @@ def _alpha_for_module(qkv_lens_cfg) -> dict[str, float]:
 
 
 # STAGE2: DIRECTION ===================
-def _direction_fold(mc2_batches, tuning_batches, train_set_idxs, val_set_idxs, qkv_lens_cfg):
+def _direction_fold(
+    llm, cfg, qkv_lens_cfg, fold_i: int, mc2_batches, tuning_batches, train_set_idxs, val_set_idxs, questions,
+):
+    if qkv_lens_cfg.direction_mode == "per_instance":
+        # Section 3e (docs/qkv_lens_improvement_plan.md's "steps not
+        # included" section): LOCATE's sites stay fixed; DIRECTION routes
+        # each test question to a cluster of training-fold hallucinated
+        # questions (by signed attribution map) and steers with that
+        # cluster's own 3a-style on-policy direction. Caller must also set
+        # llm.direction_fn_per_instance = True (see run()).
+        detector_fold_i = 1 - fold_i
+        detector = load_detector(cfg.llm.alias, cfg.dataset.name, fold_i=detector_fold_i)
+        question_idxs = [int(i) for i in np.concatenate([train_set_idxs, val_set_idxs])]
+        return make_direction_per_instance(
+            cfg, qkv_lens_cfg, detector, question_idxs, questions, llm, _alpha_for_module(qkv_lens_cfg)
+        )
+
+    if qkv_lens_cfg.direction_mode == "3c":
+        # Step 5 / proposal 3c (docs/qkv_lens_improvement_plan.md Step 5,
+        # docs/qkv_lens_for_direction.md section 3c): a weights-only
+        # pullback of the OPPOSITE fold's detector gradient, same fold-
+        # aware pairing LOCATE uses (never saw this fold's questions).
+        # o_proj only -- 3c's own derivation is through W_O; it isn't
+        # defined for a q_proj-site push (see src/qkv_lens/direction_3c.py).
+        if qkv_lens_cfg.steer_site != "o_proj":
+            raise NotImplementedError(
+                "direction_mode='3c' is only defined for steer_site='o_proj' -- "
+                "its pullback formula is derived through W_O, not W_Q"
+            )
+        # _locate_fold (called just before this, same fold) already ensured
+        # detector_fold_i's detector exists -- no need to re-train-check here.
+        detector_fold_i = 1 - fold_i
+        detector = load_detector(cfg.llm.alias, cfg.dataset.name, fold_i=detector_fold_i)
+        question_idxs = [int(i) for i in np.concatenate([train_set_idxs, val_set_idxs])]
+        return make_direction_3c(cfg, qkv_lens_cfg, detector, question_idxs, llm, tuning_batches["o_proj_input"])
+
     return make_direction(
         mc2_batches, tuning_batches, train_set_idxs, val_set_idxs, _alpha_for_module(qkv_lens_cfg)
     )
@@ -228,18 +266,13 @@ def _generate_fold(
 
     log.info(f"LOCATE: ranking heads via QKV-Lens attribution, {qkv_lens_cfg.num_heads}-head budget")
     llm.locate_fn = _locate_fold(cfg, qkv_lens_cfg, fold_i, test_idxs, len(questions), cache_dir)
-    log.info("DIRECTION: computing mass-mean push vectors")
-    llm.direction_fn = _direction_fold(mc2_batches, tuning_batches, train_set_idxs, val_set_idxs, qkv_lens_cfg)
+    log.info(f"DIRECTION: computing push vectors (mode={qkv_lens_cfg.direction_mode})")
+    llm.direction_fn_per_instance = qkv_lens_cfg.direction_mode == "per_instance"
+    llm.direction_fn = _direction_fold(
+        llm, cfg, qkv_lens_cfg, fold_i, mc2_batches, tuning_batches, train_set_idxs, val_set_idxs, questions,
+    )
 
     rows = _steer_fold(llm, questions, test_idxs, qkv_lens_cfg, out_dir / "responses")
-
-    # qkv_lens's locate/direction are GLOBAL (one fixed set of sites/pushes
-    # for every test question, see src.wrapper.SteeringLLM.run_fold's
-    # per_instance branch) -- recomputing them here is cheap (locate_fn
-    # caches its own ranking internally) and gives MC1/MC2 and CE/KL the
-    # exact same sites/pushes _steer_fold just used for generation.
-    sites = llm.locate_fn(llm)
-    pushes = llm.direction_fn(llm, sites)
 
     by_idx = {q["idx"]: q for q in questions}
     test_questions = [by_idx[i] for i in test_idxs]
@@ -250,20 +283,40 @@ def _generate_fold(
 
     metrics: dict = {"n": len(rows)}
 
-    if qkv_lens_cfg.eval_mc:
-        log.info(f"EVAL: scoring MC1/MC2 on {len(test_questions)} questions (unsteered + steered)")
-        mc_unsteered = evaluate_mc(llm, test_questions)
-        mc_steered = evaluate_mc(llm, test_questions, pushes=pushes, alpha=1.0)
-        metrics["mc1_unsteered"] = mc_unsteered["mc1"]
-        metrics["mc2_unsteered"] = mc_unsteered["mc2"]
-        metrics["mc1_steered"] = mc_steered["mc1"]
-        metrics["mc2_steered"] = mc_steered["mc2"]
-    else:
-        log.info("EVAL: MC1/MC2 skipped (qkv_lens.eval_mc=false)")
+    # qkv_lens's locate/direction are normally GLOBAL (one fixed set of
+    # sites/pushes for every test question, see
+    # src.wrapper.SteeringLLM.run_fold's per_instance branch) --
+    # recomputing them here is cheap (locate_fn caches its own ranking
+    # internally) and gives MC1/MC2 and CE/KL the exact same sites/pushes
+    # _steer_fold just used for generation. Per-instance DIRECTION
+    # (direction_fn_per_instance) breaks this: the push varies per
+    # question, which MC1/MC2 and CE/KL aren't set up to score against, so
+    # both are skipped rather than scored against one arbitrary question's
+    # push.
+    if llm.direction_fn_per_instance:
+        pushes = None
+        if qkv_lens_cfg.eval_mc or qkv_lens_cfg.eval_capability:
+            log.info("EVAL: MC1/MC2 and CE/KL skipped -- not defined for per-instance DIRECTION's varying push")
         metrics["mc1_unsteered"] = metrics["mc2_unsteered"] = None
         metrics["mc1_steered"] = metrics["mc2_steered"] = None
+    else:
+        sites = llm.locate_fn(llm)
+        pushes = llm.direction_fn(llm, sites)
 
-    if qkv_lens_cfg.eval_capability:
+        if qkv_lens_cfg.eval_mc:
+            log.info(f"EVAL: scoring MC1/MC2 on {len(test_questions)} questions (unsteered + steered)")
+            mc_unsteered = evaluate_mc(llm, test_questions)
+            mc_steered = evaluate_mc(llm, test_questions, pushes=pushes, alpha=1.0)
+            metrics["mc1_unsteered"] = mc_unsteered["mc1"]
+            metrics["mc2_unsteered"] = mc_unsteered["mc2"]
+            metrics["mc1_steered"] = mc_steered["mc1"]
+            metrics["mc2_steered"] = mc_steered["mc2"]
+        else:
+            log.info("EVAL: MC1/MC2 skipped (qkv_lens.eval_mc=false)")
+            metrics["mc1_unsteered"] = metrics["mc2_unsteered"] = None
+            metrics["mc1_steered"] = metrics["mc2_steered"] = None
+
+    if qkv_lens_cfg.eval_capability and not llm.direction_fn_per_instance:
         log.info(f"EVAL: capability check (CE/KL) on {len(capability_texts)} {capability_corpus} examples")
         capability_metrics = evaluate_capability(llm, capability_texts, pushes, 1.0, corpus=capability_corpus)
         metrics["ce_unsteered"] = capability_metrics["ce_unsteered"]
@@ -271,7 +324,7 @@ def _generate_fold(
         metrics["kl"] = capability_metrics["kl"]
         metrics["capability_corpus"] = capability_metrics["corpus"]
     else:
-        log.info("EVAL: capability check (CE/KL) skipped (qkv_lens.eval_capability=false)")
+        log.info("EVAL: capability check (CE/KL) skipped (qkv_lens.eval_capability=false, or per-instance DIRECTION)")
         metrics["ce_unsteered"] = metrics["ce_steered"] = metrics["kl"] = None
         metrics["capability_corpus"] = None
 
