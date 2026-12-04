@@ -13,7 +13,7 @@
 #SBATCH --gpus-per-node=l40s:1
 #SBATCH --cpus-per-task=24
 #SBATCH --mem=24G
-#SBATCH --time=12:00:00
+#SBATCH --time=1-00:00:00
 
 set -uo pipefail
 
@@ -58,6 +58,14 @@ export DATASET_CONFIG=configs/datasets/truthfulqa/qwen2.5_7b_instruct.yaml
 #       --set qkv_lens.alpha="$ALPHA"
 #   done
 # done
+
+# num_heads=96 -- DONE, result in docs/qkv_lens_improvement_plan.md: True*Info
+# dropped to 42.5->25.1, worse than 48 heads. Late-layer (>=25) share of the
+# budget actually fell (17.7%->12.5%), but layers 19-20 got 41% more heads
+# than pure doubling predicts -- the extra budget clustered around whatever
+# already scored well rather than sampling randomly. 48 heads is the default.
+# bash scripts/qkv_lens.sh qkv_lens_qwen_instruct_h96 \
+#   --set qkv_lens.num_heads=96
 
 # Step 2 experiments (this branch, qkv-lens-qproj-steer): steer the
 # detector's own read coordinate (q_proj output) instead of, or in addition
