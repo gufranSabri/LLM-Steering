@@ -29,6 +29,9 @@ class QkvLensConfig:
     eval_mc: bool = False          # score MC1/MC2 (judge-free, but adds its own compute)
     eval_capability: bool = False  # score CE/KL on the capability corpus (ditto)
     attribution_n_examples: int = 100  # held-out QKV-Lens examples IG attribution runs over
+    steer_site: str = "o_proj"  # "o_proj" | "q_proj" | "both" -- see src/qkv_lens/locate.py's head_sites
+    alpha_o_proj: float | None = None  # per-site alpha override (None = use `alpha`); q_proj's activation scale is 5-20x o_proj's, so "both" needs separate alphas
+    alpha_q_proj: float | None = None  # ditto for q_proj
 
     def validate(self) -> None:
         if self.num_heads < 1:
@@ -47,6 +50,12 @@ class QkvLensConfig:
             raise ValueError(f"qkv_lens.judge_backend must be 'ollama' or 'novita', got {self.judge_backend!r}")
         if self.attribution_n_examples < 1:
             raise ValueError("qkv_lens.attribution_n_examples must be >= 1")
+        if self.steer_site not in ("o_proj", "q_proj", "both"):
+            raise ValueError(f"qkv_lens.steer_site must be 'o_proj', 'q_proj', or 'both', got {self.steer_site!r}")
+        if self.alpha_o_proj is not None and self.alpha_o_proj <= 0:
+            raise ValueError("qkv_lens.alpha_o_proj must be > 0 if set")
+        if self.alpha_q_proj is not None and self.alpha_q_proj <= 0:
+            raise ValueError("qkv_lens.alpha_q_proj must be > 0 if set")
 
 
 def load_config(

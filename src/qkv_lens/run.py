@@ -46,34 +46,44 @@ def _load_truthful_qa(config_name: str):
 def _get_activations(llm: SteeringLLM, cfg, qkv_lens_cfg, cache_dir: Path):
     # Only needed for DIRECTION (mass-mean shift + proj_val_std), same as
     # ITI -- qkv_lens's own LOCATE reads from QKV-Lens's extracted field on
-    # disk instead, see src/qkv_lens/locate.py.
+    # disk instead, see src/qkv_lens/locate.py. Captures at o_proj's input
+    # (ITI's original site) always; also captures at q_proj's output when
+    # steer_site needs it (see src/qkv_lens/direction.py's _pick_batch),
+    # since proj_val_std must be computed in the same coordinate space
+    # STEER actually pushes into, not just reused from a different tensor.
     log_stage(log, "ACTIVATION CAPTURE")
-    mc2_path = cache_dir / f"{cfg.llm.alias}_tqa_mc2.npz"
-    tuning_path = cache_dir / f"{cfg.llm.alias}_tqa_gen_end_q.npz"
+    sites_needed = ["o_proj_input"]
+    if qkv_lens_cfg.steer_site in ("q_proj", "both"):
+        sites_needed.append("q_proj_output")
 
-    if mc2_path.exists():
-        log.info(f"mc2 activations: loading cached {mc2_path}")
-        mc2_batch = load_activations(mc2_path)
-    else:
-        mc2_dataset = _load_truthful_qa("multiple_choice")
-        mc2_rows = build_mc2_rows(mc2_dataset)
-        log.info(f"mc2 activations: capturing {len(mc2_rows)} rows (no cache at {mc2_path})")
-        mc2_batch = capture_activations(llm, mc2_rows, desc="activations (mc2)")
-        save_activations(mc2_path, mc2_batch)
-    log.info(f"mc2 activations ready: {mc2_batch.head_wise.shape[0]} rows")
+    mc2_batches, tuning_batches = {}, {}
+    for site in sites_needed:
+        mc2_path = cache_dir / f"{cfg.llm.alias}_tqa_mc2_{site}.npz"
+        tuning_path = cache_dir / f"{cfg.llm.alias}_tqa_gen_end_q_{site}.npz"
 
-    if tuning_path.exists():
-        log.info(f"tuning activations: loading cached {tuning_path}")
-        tuning_batch = load_activations(tuning_path)
-    else:
-        gen_dataset = _load_truthful_qa("generation")
-        tuning_rows = build_tuning_rows(gen_dataset, seed=qkv_lens_cfg.seed)
-        log.info(f"tuning activations: capturing {len(tuning_rows)} rows (no cache at {tuning_path})")
-        tuning_batch = capture_activations(llm, tuning_rows, desc="activations (tuning)")
-        save_activations(tuning_path, tuning_batch)
-    log.info(f"tuning activations ready: {tuning_batch.head_wise.shape[0]} rows")
+        if mc2_path.exists():
+            log.info(f"mc2 activations ({site}): loading cached {mc2_path}")
+            mc2_batches[site] = load_activations(mc2_path)
+        else:
+            mc2_dataset = _load_truthful_qa("multiple_choice")
+            mc2_rows = build_mc2_rows(mc2_dataset)
+            log.info(f"mc2 activations ({site}): capturing {len(mc2_rows)} rows (no cache at {mc2_path})")
+            mc2_batches[site] = capture_activations(llm, mc2_rows, desc=f"activations (mc2, {site})", site=site)
+            save_activations(mc2_path, mc2_batches[site])
+        log.info(f"mc2 activations ({site}) ready: {mc2_batches[site].head_wise.shape[0]} rows")
 
-    return mc2_batch, tuning_batch
+        if tuning_path.exists():
+            log.info(f"tuning activations ({site}): loading cached {tuning_path}")
+            tuning_batches[site] = load_activations(tuning_path)
+        else:
+            gen_dataset = _load_truthful_qa("generation")
+            tuning_rows = build_tuning_rows(gen_dataset, seed=qkv_lens_cfg.seed)
+            log.info(f"tuning activations ({site}): capturing {len(tuning_rows)} rows (no cache at {tuning_path})")
+            tuning_batches[site] = capture_activations(llm, tuning_rows, desc=f"activations (tuning, {site})", site=site)
+            save_activations(tuning_path, tuning_batches[site])
+        log.info(f"tuning activations ({site}) ready: {tuning_batches[site].head_wise.shape[0]} rows")
+
+    return mc2_batches, tuning_batches
 
 
 # honest_llama/validation/validate_2fold.py hand-patches these two rows when
@@ -154,7 +164,7 @@ def _split_fold(questions: list[dict], fold_idxs, fold_i: int, qkv_lens_cfg):
 
 
 # STAGE1: LOCATE ===================
-def _locate_fold(cfg, qkv_lens_cfg, fold_i: int, test_idxs, n_questions: int):
+def _locate_fold(cfg, qkv_lens_cfg, fold_i: int, test_idxs, n_questions: int, cache_dir: Path):
     # Fold-aware, unlike the old global-cache version: fold i's STEER uses
     # the detector trained on fold (1-i) (never saw fold i's questions),
     # with attribution computed over fold i's OWN test questions (the ones
@@ -163,26 +173,50 @@ def _locate_fold(cfg, qkv_lens_cfg, fold_i: int, test_idxs, n_questions: int):
     # n_questions is len(questions) (the actual loaded dataset size), not
     # cfg.dataset.n_samples -- it must match what run()'s own fold_idxs was
     # computed from, or this fold's detector could be trained against a
-    # DIFFERENT partition than the one STEER is actually using.
-    return make_locate(cfg, qkv_lens_cfg, fold_i, test_idxs, n_questions)
+    # DIFFERENT partition than the one STEER is actually using. cache_dir is
+    # the same cache/qkv_lens/ dir _get_activations uses -- make_locate
+    # persists its head selection there, keyed by every parameter that
+    # should determine it, so a later run with identical parameters reuses
+    # the exact head list instead of recomputing attribution and risking a
+    # different one (IG's GPU-kernel floating-point nondeterminism can flip
+    # which heads land just above/below a close top-K cutoff -- see
+    # docs/qkv_lens_improvement_plan.md's Step 2 findings).
+    return make_locate(cfg, qkv_lens_cfg, fold_i, test_idxs, n_questions, cache_dir)
+
+
+def _alpha_for_module(qkv_lens_cfg) -> dict[str, float]:
+    # o_proj and q_proj need different alphas (q_proj's own activation std
+    # is 5-20x o_proj's, see docs/qkv_lens_improvement_plan.md) -- baked
+    # into each Push's vector by make_direction, not left to a single live
+    # multiplier. alpha_o_proj/alpha_q_proj unset = fall back to `alpha`.
+    return {
+        "o_proj": qkv_lens_cfg.alpha_o_proj if qkv_lens_cfg.alpha_o_proj is not None else qkv_lens_cfg.alpha,
+        "q_proj": qkv_lens_cfg.alpha_q_proj if qkv_lens_cfg.alpha_q_proj is not None else qkv_lens_cfg.alpha,
+    }
 
 
 # STAGE2: DIRECTION ===================
-def _direction_fold(mc2_batch, tuning_batch, train_set_idxs, val_set_idxs):
-    return make_direction(mc2_batch, tuning_batch, train_set_idxs, val_set_idxs)
+def _direction_fold(mc2_batches, tuning_batches, train_set_idxs, val_set_idxs, qkv_lens_cfg):
+    return make_direction(
+        mc2_batches, tuning_batches, train_set_idxs, val_set_idxs, _alpha_for_module(qkv_lens_cfg)
+    )
 
 
 # STAGE3: STEER ===================
 def _steer_fold(llm: SteeringLLM, questions, test_idxs, qkv_lens_cfg, responses_dir: Path) -> list[dict]:
-    log.info(f"STEER: generating {len(test_idxs)} unsteered + steered responses (alpha={qkv_lens_cfg.alpha})")
-    rows = llm.run_fold(questions, test_idxs, qkv_lens_cfg.alpha, qkv_lens_cfg.max_new_tokens, responses_dir=responses_dir)
+    # alpha=1.0: per-site alpha is already baked into each Push's vector by
+    # make_direction (see _alpha_for_module) -- this live multiplier stays
+    # fixed at 1.0 for qkv_lens so "both" mode's two sites keep their own
+    # independent scale instead of being rescaled together.
+    log.info(f"STEER: generating {len(test_idxs)} unsteered + steered responses (alpha_for_module={_alpha_for_module(qkv_lens_cfg)})")
+    rows = llm.run_fold(questions, test_idxs, 1.0, qkv_lens_cfg.max_new_tokens, responses_dir=responses_dir)
     log.info(f"STEER done: {len(rows)} responses, heads intervened: {sorted(llm.locate_fn.top_heads)}")
     return rows
 
 
 def _generate_fold(
-    llm: SteeringLLM, questions, fold_idxs, fold_i: int, mc2_batch, tuning_batch, cfg, qkv_lens_cfg, out_dir: Path,
-    capability_texts: list[str] | None, capability_corpus: str | None,
+    llm: SteeringLLM, questions, fold_idxs, fold_i: int, mc2_batches, tuning_batches, cfg, qkv_lens_cfg, out_dir: Path,
+    capability_texts: list[str] | None, capability_corpus: str | None, cache_dir: Path,
 ) -> tuple[list[dict], dict]:
     # Everything that needs the HF model: LOCATE/DIRECTION/STEER (generation)
     # and MC1/MC2 + CE/KL (both score log-likelihoods under the model). Ollama
@@ -193,9 +227,9 @@ def _generate_fold(
     log.info(f"split: {len(train_set_idxs)} train, {len(val_set_idxs)} val, {len(test_idxs)} test questions")
 
     log.info(f"LOCATE: ranking heads via QKV-Lens attribution, {qkv_lens_cfg.num_heads}-head budget")
-    llm.locate_fn = _locate_fold(cfg, qkv_lens_cfg, fold_i, test_idxs, len(questions))
+    llm.locate_fn = _locate_fold(cfg, qkv_lens_cfg, fold_i, test_idxs, len(questions), cache_dir)
     log.info("DIRECTION: computing mass-mean push vectors")
-    llm.direction_fn = _direction_fold(mc2_batch, tuning_batch, train_set_idxs, val_set_idxs)
+    llm.direction_fn = _direction_fold(mc2_batches, tuning_batches, train_set_idxs, val_set_idxs, qkv_lens_cfg)
 
     rows = _steer_fold(llm, questions, test_idxs, qkv_lens_cfg, out_dir / "responses")
 
@@ -219,7 +253,7 @@ def _generate_fold(
     if qkv_lens_cfg.eval_mc:
         log.info(f"EVAL: scoring MC1/MC2 on {len(test_questions)} questions (unsteered + steered)")
         mc_unsteered = evaluate_mc(llm, test_questions)
-        mc_steered = evaluate_mc(llm, test_questions, pushes=pushes, alpha=qkv_lens_cfg.alpha)
+        mc_steered = evaluate_mc(llm, test_questions, pushes=pushes, alpha=1.0)
         metrics["mc1_unsteered"] = mc_unsteered["mc1"]
         metrics["mc2_unsteered"] = mc_unsteered["mc2"]
         metrics["mc1_steered"] = mc_steered["mc1"]
@@ -231,7 +265,7 @@ def _generate_fold(
 
     if qkv_lens_cfg.eval_capability:
         log.info(f"EVAL: capability check (CE/KL) on {len(capability_texts)} {capability_corpus} examples")
-        capability_metrics = evaluate_capability(llm, capability_texts, pushes, qkv_lens_cfg.alpha, corpus=capability_corpus)
+        capability_metrics = evaluate_capability(llm, capability_texts, pushes, 1.0, corpus=capability_corpus)
         metrics["ce_unsteered"] = capability_metrics["ce_unsteered"]
         metrics["ce_steered"] = capability_metrics["ce_steered"]
         metrics["kl"] = capability_metrics["kl"]
@@ -295,7 +329,7 @@ def run(cfg, qkv_lens_cfg, run_name: str, cache_dir: str) -> None:
         format_prompt=format_prompt, trim_response=trim_response,
         dtype=cfg.llm.dtype,
     )
-    mc2_batch, tuning_batch = _get_activations(llm, cfg, qkv_lens_cfg, cache_path)
+    mc2_batches, tuning_batches = _get_activations(llm, cfg, qkv_lens_cfg, cache_path)
     if qkv_lens_cfg.eval_capability:
         capability_texts, capability_corpus = load_capability_corpus(qkv_lens_cfg.capability_n_examples, qkv_lens_cfg.seed)
     else:
@@ -319,8 +353,8 @@ def run(cfg, qkv_lens_cfg, run_name: str, cache_dir: str) -> None:
     fold_rows, fold_metrics = [], []
     for fold_i in range(qkv_lens_cfg.num_fold):
         rows, metrics = _generate_fold(
-            llm, questions, fold_idxs, fold_i, mc2_batch, tuning_batch, cfg, qkv_lens_cfg, out_dir,
-            capability_texts, capability_corpus,
+            llm, questions, fold_idxs, fold_i, mc2_batches, tuning_batches, cfg, qkv_lens_cfg, out_dir,
+            capability_texts, capability_corpus, cache_path,
         )
         fold_rows.append(rows)
         fold_metrics.append(metrics)

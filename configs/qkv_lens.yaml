@@ -11,3 +11,7 @@ qkv_lens:
   capability_n_examples: 200   # held-out corpus size for the CE/KL side-check
   eval_mc: true                 # MC1/MC2 is the metric REAL's own release actually reports
   attribution_n_examples: 100   # held-out QKV-Lens examples IG attribution runs over
+  steer_site: o_proj            # "o_proj" (default) | "q_proj" | "both" -- see src/qkv_lens/locate.py
+  # alpha_o_proj / alpha_q_proj: per-site alpha overrides, unset = use `alpha` above for that site.
+  # Needed for steer_site: both, since q_proj's activation scale is 5-20x o_proj's at alpha=15
+  # (see docs/qkv_lens_improvement_plan.md) -- e.g. alpha_o_proj: 15.0, alpha_q_proj: 3.0

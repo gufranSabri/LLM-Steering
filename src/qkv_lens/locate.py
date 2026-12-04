@@ -30,6 +30,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+from pathlib import Path
+
 import numpy as np
 
 from src._vendor.progress import progress
@@ -42,8 +46,20 @@ def flattened_idx_to_layer_head(flat_idx: int, num_heads: int) -> tuple[int, int
     return flat_idx // num_heads, flat_idx % num_heads
 
 
-def head_site(layer: int, head: int, head_dim: int) -> Site:
-    return Site(layer=layer, module="o_proj", hook_point="input", start=head * head_dim, stop=(head + 1) * head_dim)
+def head_sites(layer: int, head: int, head_dim: int, steer_site: str) -> list[Site]:
+    # steer_site picks where the push lands for this head: "o_proj" (the
+    # original ITI-style site, downstream of the head -- dead at the last
+    # layer, see docs/qkv_lens_for_direction.md Sec 2.3), "q_proj" (the
+    # detector's own read coordinate, pre-RoPE output of q_proj -- see
+    # src/_vendor/qkv_hooks.py's "detector-read and steerer-write
+    # coordinates match" comment), or "both" (push both sites per head).
+    start, stop = head * head_dim, (head + 1) * head_dim
+    sites = []
+    if steer_site in ("o_proj", "both"):
+        sites.append(Site(layer=layer, module="o_proj", hook_point="input", start=start, stop=stop))
+    if steer_site in ("q_proj", "both"):
+        sites.append(Site(layer=layer, module="q_proj", hook_point="output", start=start, stop=stop))
+    return sites
 
 
 def mean_attribution_scores(
@@ -92,12 +108,38 @@ def per_query_head_scores(segment_scores: np.ndarray, n_segments: int, num_query
     return np.repeat(segment_scores, group_size, axis=1)
 
 
-def make_locate(cfg, qkv_lens_cfg, fold_i: int, test_idxs, n_questions: int):
-    # Binds THIS fold's data: attribution is computed fresh per fold (no
-    # global cache -- the old version's cache was only valid when every
-    # fold used the same detector/questions, which fold-aware detectors
-    # break by design) using the OPPOSITE fold's detector and this fold's
-    # own test question indices. Returns locate(llm) -> list[Site].
+def _head_selection_cache_key(
+    model_alias: str, dataset_name: str, detector_fold_i: int, question_idxs: list[int],
+    attribution_n_examples: int, seed: int, num_heads: int,
+) -> str:
+    # Hashes every parameter that should determine LOCATE's head selection
+    # (NOT steer_site -- which heads get picked is independent of where the
+    # push lands, so the same cache entry is correctly reused across
+    # steer_site values). IG's own computation is deterministic given fixed
+    # inputs (see attribution_field's zero baseline, fixed linspace,
+    # cudnn.deterministic forced off), but GPU-kernel floating-point
+    # nondeterminism across runs was observed to flip ~27% of a close top-K
+    # cutoff anyway -- see docs/qkv_lens_improvement_plan.md's Step 2 notes.
+    payload = json.dumps(
+        {
+            "model_alias": model_alias, "dataset_name": dataset_name, "detector_fold_i": detector_fold_i,
+            "question_idxs": sorted(question_idxs), "attribution_n_examples": attribution_n_examples,
+            "seed": seed, "num_heads": num_heads,
+        },
+        sort_keys=True,
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()[:16]
+
+
+def make_locate(cfg, qkv_lens_cfg, fold_i: int, test_idxs, n_questions: int, cache_dir: Path | None = None):
+    # Binds THIS fold's data: attribution is computed fresh per fold using
+    # the OPPOSITE fold's detector and this fold's own test question
+    # indices, then cached to disk (cache_dir) keyed on every parameter
+    # that determines it -- see _head_selection_cache_key -- so a later run
+    # with identical parameters reuses the exact head list instead of
+    # risking a different one from attribution's own run-to-run noise.
+    # cache_dir=None skips the disk cache (falls back to this process's own
+    # in-memory cache only). Returns locate(llm) -> list[Site].
     if qkv_lens_cfg.num_fold != 2:
         raise NotImplementedError(
             f"qkv_lens's opposite-fold detector scheme requires num_fold == 2, got {qkv_lens_cfg.num_fold}"
@@ -107,32 +149,49 @@ def make_locate(cfg, qkv_lens_cfg, fold_i: int, test_idxs, n_questions: int):
 
     top_heads_holder: list[tuple[int, int]] = []
     cache: dict = {}
+    cache_path = None
+    if cache_dir is not None:
+        key = _head_selection_cache_key(
+            cfg.llm.alias, cfg.dataset.name, detector_fold_i, question_idxs,
+            qkv_lens_cfg.attribution_n_examples, qkv_lens_cfg.seed, qkv_lens_cfg.num_heads,
+        )
+        cache_path = Path(cache_dir) / f"locate_heads_{key}.json"
 
     def locate(llm) -> list[Site]:
         geom = read_geometry(llm.model)
 
         if "top_heads" not in cache:
-            ensure_detector_trained(
-                cfg.llm.alias, cfg.dataset.name, detector_fold_i,
-                n_questions=n_questions, num_fold=qkv_lens_cfg.num_fold,
-            )
-            segment_scores, n_segments = mean_attribution_scores(
-                cfg.llm.alias, cfg.dataset.name, detector_fold_i, question_idxs,
-                qkv_lens_cfg.attribution_n_examples, qkv_lens_cfg.seed,
-            )
-            head_scores = per_query_head_scores(segment_scores, n_segments, geom.n_heads)  # (L, H)
-            if head_scores.shape != (geom.n_layers, geom.n_heads):
-                raise ValueError(
-                    f"attribution map shape {head_scores.shape} doesn't match "
-                    f"model geometry (n_layers={geom.n_layers}, n_heads={geom.n_heads})"
+            if cache_path is not None and cache_path.exists():
+                top_heads = [tuple(lh) for lh in json.loads(cache_path.read_text())]
+            else:
+                ensure_detector_trained(
+                    cfg.llm.alias, cfg.dataset.name, detector_fold_i,
+                    n_questions=n_questions, num_fold=qkv_lens_cfg.num_fold,
                 )
-            flat_scores = head_scores.reshape(-1)
-            top_idx = np.argsort(flat_scores)[::-1][: qkv_lens_cfg.num_heads]
-            cache["top_heads"] = [flattened_idx_to_layer_head(int(i), geom.n_heads) for i in top_idx]
+                segment_scores, n_segments = mean_attribution_scores(
+                    cfg.llm.alias, cfg.dataset.name, detector_fold_i, question_idxs,
+                    qkv_lens_cfg.attribution_n_examples, qkv_lens_cfg.seed,
+                )
+                head_scores = per_query_head_scores(segment_scores, n_segments, geom.n_heads)  # (L, H)
+                if head_scores.shape != (geom.n_layers, geom.n_heads):
+                    raise ValueError(
+                        f"attribution map shape {head_scores.shape} doesn't match "
+                        f"model geometry (n_layers={geom.n_layers}, n_heads={geom.n_heads})"
+                    )
+                flat_scores = head_scores.reshape(-1)
+                top_idx = np.argsort(flat_scores)[::-1][: qkv_lens_cfg.num_heads]
+                top_heads = [flattened_idx_to_layer_head(int(i), geom.n_heads) for i in top_idx]
+                if cache_path is not None:
+                    cache_path.parent.mkdir(parents=True, exist_ok=True)
+                    cache_path.write_text(json.dumps(top_heads))
+            cache["top_heads"] = top_heads
 
         top_heads = cache["top_heads"]
         top_heads_holder[:] = top_heads
-        return [head_site(layer, head, geom.head_dim) for layer, head in top_heads]
+        return [
+            site for layer, head in top_heads
+            for site in head_sites(layer, head, geom.head_dim, qkv_lens_cfg.steer_site)
+        ]
 
     locate.top_heads = top_heads_holder  # readable by the caller after locate(llm) runs, for logging
     return locate

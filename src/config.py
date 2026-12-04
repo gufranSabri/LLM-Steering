@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import copy
+import types
+import typing
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -80,6 +82,14 @@ def parse_set_args(set_args: list[str]) -> dict:
 
 
 def _coerce_value(raw: str, field_type) -> Any:
+    # X | None (Optional[X]) unwraps to X -- --set only ever supplies a
+    # value to assign, never an explicit None, so the None arm never
+    # applies here.
+    if isinstance(field_type, types.UnionType):
+        args = [a for a in typing.get_args(field_type) if a is not type(None)]
+        if len(args) == 1:
+            field_type = args[0]
+
     # bool must be checked before int/float (bool is an int subclass, and
     # "True"/"False" aren't valid int() input anyway).
     if field_type is bool:
