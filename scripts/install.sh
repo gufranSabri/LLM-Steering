@@ -38,6 +38,8 @@ pip install $PIP_FLAGS \
   openai \
   pytest
 
+pip install pyvene==0.1.8
+
 echo "[install] core dependencies OK"
 
 # Only needed for iti.judge_backend: ollama (configs/iti.yaml). Binary and

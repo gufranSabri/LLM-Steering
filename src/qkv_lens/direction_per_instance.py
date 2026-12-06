@@ -1,28 +1,4 @@
-# DIRECTION, per-instance / proposal 3e (docs/qkv_lens_improvement_plan.md's
-# "steps not included" section, docs/qkv_lens_for_direction.md section 3e):
-# LOCATE's sites stay the fixed global top-K (unchanged), but DIRECTION
-# routes each TEST question to one of C clusters of training-fold
-# hallucinated questions, clustered by their signed IG attribution map (a
-# signature of where the detector saw the hallucination), and steers with
-# that cluster's own 3a-style on-policy paired direction.
-#
-# Training (once per fold, at make_direction_per_instance's setup time):
-#   1. Load every training-fold HALLUCINATED question's own unsteered
-#      response + gold answer from QKV-Lens's own extracted-field manifest
-#      (the canonical on-policy, steering-time-prompted corpus the fold-aware
-#      detector itself was trained against -- see
-#      src/qkv_lens/detector_utils.py's DATA_ROOT/manifest.jsonl).
-#   2. Compute each one's signed attribution map with the OPPOSITE fold's
-#      detector (same fold-aware pairing LOCATE uses).
-#   3. K-means those maps into C clusters.
-#   4. Per cluster, per selected site: 3a's paired estimator,
-#      d_q = act(prompt + gold) - act(prompt + own_response), averaged over
-#      that cluster's questions (teacher-forced o_proj.input capture).
-#
-# Test time (direction_fn(llm, sites, question, unsteered_text)):
-#   compute this question's own unsteered response's attribution map with
-#   the same opposite-fold detector, assign to the nearest cluster centroid,
-#   return that cluster's pushes.
+# DIRECTION, per-instance / proposal 3e: clusters training-fold hallucinated questions by signed IG attribution map (k-means), builds a 3a-style paired push per cluster, and routes each test question to its nearest cluster by its own unsteered response's attribution map. See docs/qkv_lens_for_direction.md section 3e.
 
 from __future__ import annotations
 
@@ -43,6 +19,7 @@ from src.qkv_lens.detector_utils import (
     signed_gradient_field,
     variant_dir_name,
 )
+from src.qkv_lens.locate import head_sites, top_k_heads
 from src.qkv_lens.utils.prompt import format_prompt
 from src.wrapper import Push, Site
 
@@ -53,11 +30,7 @@ _META_GOLD_RE = re.compile(r"^gold:\s?(.*)$")
 
 
 def _load_manifest_text(model_alias: str, dataset_name: str, source: str, n_segments: int) -> dict[int, dict]:
-    # Returns {question_idx: {"label": int, "response": str, "gold": str,
-    # "dir": str}} for every manifest record with a usable label -- the
-    # same manifest.jsonl src/qkv_lens/detector_utils.py's load_examples
-    # reads the FIELD from, parsed here for its TEXT instead (meta.txt's
-    # "response:"/"gold:" lines, confirmed one line each per record).
+    # Returns {question_idx: {"label": int, "response": str, "gold": str}}, parsed from each record's meta.txt.
     variant = variant_dir_name(source, "mean", n_segments, model_alias)
     root = DATA_ROOT / dataset_name / model_alias / variant
     manifest_path = root / "manifest.jsonl"
@@ -84,9 +57,7 @@ def _load_manifest_text(model_alias: str, dataset_name: str, source: str, n_segm
                     gold = m.group(1)
             if response is None or gold is None:
                 continue
-            # gold is a repr'd Python list, e.g. "['answer text']" -- same
-            # shape _load_questions builds via gen_dataset's best_answer,
-            # take the first (only) entry.
+            # gold is a repr'd Python list, e.g. "['answer text']" -- take the first (only) entry.
             gold_list = eval(gold, {"__builtins__": {}}, {})
             out[int(rec["idx"])] = {
                 "label": int(rec["label"]), "response": response.strip(), "gold": gold_list[0].strip(),
@@ -95,12 +66,7 @@ def _load_manifest_text(model_alias: str, dataset_name: str, source: str, n_segm
 
 
 def capture_last_hidden_o_proj(llm, text: str) -> np.ndarray:
-    # Returns (n_layers, n_heads, head_dim): o_proj.input captured at EVERY
-    # position of a teacher-forced forward pass over `text` -- unlike
-    # src/qkv_lens/utils/activations.py's capture_activations (last token
-    # only, built for MC2 rows), 3a's paired estimator needs every generated
-    # token's activation to token-mean over (docs/qkv_lens_for_direction.md
-    # section 3a: "token-mean (so long answers don't dominate)").
+    # Returns (n_layers, n_heads, head_dim): o_proj.input, token-meaned over every position of a teacher-forced pass over `text`.
     from src.qkv_lens.utils.activations import get_o_proj
 
     geom = read_geometry(llm.model)
@@ -125,14 +91,7 @@ def capture_last_hidden_o_proj(llm, text: str) -> np.ndarray:
 
 
 def question_attribution_map(detector: LoadedDetector, llm, question_text: str, response_text: str) -> np.ndarray:
-    # Returns (L, M): signed attribution map for one (question, response)
-    # pair, scored by `detector` -- used both to cluster training questions
-    # and, at test time, to route a new question to its nearest cluster.
-    # Reuses QKV-Lens's own extraction convention (prompt built the same
-    # way load_examples' underlying field was extracted: the primer-free
-    # "Q: ... A: ..." pair, not the steering-time primer-prefixed prompt --
-    # see src/qkv_lens/utils/prompt.py's own note that LOCATE/DIRECTION
-    # capture is primer-free).
+    # Returns (L, M): signed attribution map for one (question, response) pair, scored by `detector` -- used both to cluster training questions and to route a test question. Primer-free "Q: ... A: ..." prompt, matching load_examples' own extraction convention.
     from src._vendor.qkv_hooks import get_decoder_layers
 
     geom = read_geometry(llm.model)
@@ -144,8 +103,7 @@ def question_attribution_map(detector: LoadedDetector, llm, question_text: str, 
 
     def make_hook(layer_idx: int):
         def hook(_module, _inputs, output):
-            # q_proj's OUTPUT directly (post-bias, matching the detector's
-            # own source="q" field exactly -- no manual weight re-projection).
+            # q_proj's output directly (post-bias), matching the detector's own source="q" field exactly.
             captured[layer_idx] = output[0].detach().to("cpu", torch.float32)  # (seq, D_q)
         return hook
 
@@ -170,8 +128,7 @@ def question_attribution_map(detector: LoadedDetector, llm, question_text: str, 
 
 
 def kmeans(X: np.ndarray, n_clusters: int, seed: int, n_iter: int = 100) -> tuple[np.ndarray, np.ndarray]:
-    # Plain Lloyd's-algorithm k-means (no sklearn dependency in this repo) --
-    # X: (N, D). Returns (centroids (C, D), assignments (N,)).
+    # Plain Lloyd's-algorithm k-means (no sklearn dependency). X: (N, D). Returns (centroids (C, D), assignments (N,)).
     rng = np.random.default_rng(seed)
     n = X.shape[0]
     centroid_idx = rng.choice(n, size=n_clusters, replace=False)
@@ -194,54 +151,76 @@ def kmeans(X: np.ndarray, n_clusters: int, seed: int, n_iter: int = 100) -> tupl
 
 def make_direction_per_instance(
     cfg, qkv_lens_cfg, detector: LoadedDetector, question_idxs: list[int], questions: list[dict], llm,
-    alpha_for_module: dict[str, float], n_clusters: int = 2,
+    alpha_for_module: dict[str, float], direction_n_clusters: int = 2, locate_n_clusters: int = 1, num_heads: int = 48,
 ):
-    # Binds this fold's training data (detector, training-fold
-    # question_idxs). questions: the full question list (run.py's
-    # _load_questions() shape, {"idx", "question", ...}) -- used to look up
-    # each manifest record's own question text by idx. Returns
-    # direction(llm, sites, question, unsteered_text) -> {Site: Push} --
-    # the per-instance contract
-    # src.wrapper.SteeringLLM.run_fold's direction_fn_per_instance branch calls.
+    # Binds this fold's training data. Returns direction(llm, sites, question, unsteered_text) -> {Site: Push}. DIRECTION and LOCATE each run their own independent k-means over the same attribution maps; a test question routes to its nearest cluster on each axis separately, and its push dict is direction_cluster's push values restricted to locate_cluster's own sites. locate_n_clusters=1 is today's single global head set -- see docs/locate_overlap_analysis.md.
     question_text_by_idx = {q["idx"]: q["question"] for q in questions}
     manifest_text = _load_manifest_text(cfg.llm.alias, cfg.dataset.name, detector.source, detector.n_segments)
     train_hallucinated = [
         (idx, rec) for idx, rec in manifest_text.items()
         if idx in set(question_idxs) and rec["label"] == 1
     ]
-    if len(train_hallucinated) < n_clusters:
+    max_clusters = max(direction_n_clusters, locate_n_clusters)
+    if len(train_hallucinated) < max_clusters:
         raise RuntimeError(
             f"only {len(train_hallucinated)} hallucinated training questions available, "
-            f"need at least n_clusters={n_clusters}"
+            f"need at least max(direction_n_clusters, locate_n_clusters)={max_clusters}"
         )
-    log.info(f"3e: clustering {len(train_hallucinated)} training-fold hallucinated questions into {n_clusters} clusters")
+    log.info(
+        f"3e: {len(train_hallucinated)} training-fold hallucinated questions -- "
+        f"direction_n_clusters={direction_n_clusters}, locate_n_clusters={locate_n_clusters}"
+    )
 
     attribution_maps = []
     for idx, rec in progress(train_hallucinated, desc="3e: attribution maps", ncols=100):
         attribution_maps.append(question_attribution_map(detector, llm, question_text_by_idx[idx], rec["response"]))
 
-    centroids_raw: np.ndarray | None = None
+    direction_centroids: np.ndarray | None = None
+    locate_centroids: np.ndarray | None = None
+    locate_cluster_sites: dict[int, list[Site]] = {}
     cluster_pushes_cache: dict[int, dict[Site, Push]] = {}
 
     def _flatten(attr_map: np.ndarray) -> np.ndarray:
         return attr_map.reshape(-1)
 
-    def _build_clusters(sites: list[Site], geom):
-        nonlocal centroids_raw
+    def _build_locate_clusters(global_sites: list[Site], head_dim: int) -> None:
+        nonlocal locate_centroids
+        if locate_n_clusters == 1:
+            locate_cluster_sites[0] = global_sites
+            locate_centroids = np.zeros((1, attribution_maps[0].size))
+            return
         X = np.stack([_flatten(m) for m in attribution_maps], axis=0)  # (N, L*M)
-        centroids_raw, assignments = kmeans(X, n_clusters, qkv_lens_cfg.seed)
-
-        for c in range(n_clusters):
-            members = [train_hallucinated[i] for i in range(len(train_hallucinated)) if assignments[i] == c]
-            if not members:
-                log.info(f"3e: cluster {c} is empty, skipping")
+        locate_centroids, assignments = kmeans(X, locate_n_clusters, qkv_lens_cfg.seed)
+        for l in range(locate_n_clusters):
+            member_rows = [i for i in range(len(train_hallucinated)) if assignments[i] == l]
+            if not member_rows:
+                log.info(f"3e: locate cluster {l} is empty, skipping")
                 continue
-            per_site_diffs: dict[Site, list[np.ndarray]] = {site: [] for site in sites}
+            mean_map = np.stack([attribution_maps[i] for i in member_rows], axis=0).mean(axis=0)  # (L, M)
+            top_heads = top_k_heads(np.abs(mean_map), num_heads)
+            cluster_sites = [site for layer, head in top_heads for site in head_sites(layer, head, head_dim)]
+            locate_cluster_sites[l] = cluster_sites
+            log.info(f"3e: locate cluster {l} ({len(member_rows)} members) -- heads {sorted(top_heads)}")
+
+    def _build_direction_clusters(all_sites: list[Site], geom) -> None:
+        nonlocal direction_centroids
+        X = np.stack([_flatten(m) for m in attribution_maps], axis=0)  # (N, L*M)
+        direction_centroids, assignments = kmeans(X, direction_n_clusters, qkv_lens_cfg.seed)
+
+        for c in range(direction_n_clusters):
+            member_rows = [i for i in range(len(train_hallucinated)) if assignments[i] == c]
+            if not member_rows:
+                log.info(f"3e: direction cluster {c} is empty, skipping")
+                continue
+            members = [train_hallucinated[i] for i in member_rows]
+
+            # all_sites: union of every locate cluster's own sites, so pushes exist at whatever heads any locate cluster might select -- cheap, capture_last_hidden_o_proj already captures every layer/head per question.
+            per_site_diffs: dict[Site, list[np.ndarray]] = {site: [] for site in all_sites}
             for idx, rec in members:
                 prompt = format_prompt({"question": question_text_by_idx[idx]})
                 gold_hw = capture_last_hidden_o_proj(llm, f"{prompt} {rec['gold']}")
                 own_hw = capture_last_hidden_o_proj(llm, f"{prompt} {rec['response']}")
-                for site in sites:
+                for site in all_sites:
                     head = site.start // geom.head_dim
                     per_site_diffs[site].append(gold_hw[site.layer, head] - own_hw[site.layer, head])
 
@@ -257,22 +236,35 @@ def make_direction_per_instance(
                 pushes[site] = Push(vector=torch.as_tensor(unit_direction * proj_val_std * alpha, dtype=torch.float32))
             cluster_pushes_cache[c] = pushes
 
+    def _nearest_cluster(centroids: np.ndarray, test_vec: np.ndarray, non_empty: set[int]) -> int:
+        dists = np.linalg.norm(centroids - test_vec[None, :], axis=-1)
+        order = np.argsort(dists)
+        for c in order:
+            if int(c) in non_empty:
+                return int(c)
+        return int(order[0])
+
     def direction(llm, sites: list[Site], question: dict, unsteered_text: str) -> dict[Site, Push]:
         geom = read_geometry(llm.model)
-        if centroids_raw is None:
-            _build_clusters(sites, geom)
+        if locate_centroids is None:
+            _build_locate_clusters(sites, geom.head_dim)
+        if direction_centroids is None:
+            all_sites = {s for cluster_sites in locate_cluster_sites.values() for s in cluster_sites}
+            _build_direction_clusters(list(all_sites), geom)
 
         test_map = question_attribution_map(detector, llm, question["question"], unsteered_text)
         test_vec = _flatten(test_map)
-        dists = np.linalg.norm(centroids_raw - test_vec[None, :], axis=-1)
-        nearest = int(dists.argmin())
-        if nearest not in cluster_pushes_cache or not cluster_pushes_cache[nearest]:
-            # Empty cluster or every site's diff vanished -- fall back to
-            # the globally nearest NON-empty cluster rather than pushing nothing.
-            non_empty = [c for c in cluster_pushes_cache if cluster_pushes_cache[c]]
-            if not non_empty:
-                return {}
-            nearest = min(non_empty, key=lambda c: dists[c])
-        return cluster_pushes_cache[nearest]
+
+        non_empty_direction = {c for c in cluster_pushes_cache if cluster_pushes_cache[c]}
+        if not non_empty_direction:
+            return {}
+        nearest_direction = _nearest_cluster(direction_centroids, test_vec, non_empty_direction)
+
+        non_empty_locate = set(locate_cluster_sites)
+        nearest_locate = _nearest_cluster(locate_centroids, test_vec, non_empty_locate)
+
+        cluster_sites = set(locate_cluster_sites[nearest_locate])
+        pushes = cluster_pushes_cache[nearest_direction]
+        return {site: push for site, push in pushes.items() if site in cluster_sites}
 
     return direction

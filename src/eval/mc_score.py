@@ -62,15 +62,21 @@ def mc_scores(
 def evaluate_mc(
     llm,
     questions_mc: list[dict],  # [{"idx", "question", "mc1_choices", "mc1_labels", "mc2_choices", "mc2_labels"}, ...]
-    pushes: dict[Site, Push] | None = None,
+    pushes: dict[Site, Push] | list[dict[Site, Push] | None] | None = None,
     alpha: float = 0.0,
 ) -> dict:
+    # pushes: one dict shared by every question (global DIRECTION), or a list aligned with questions_mc
+    # (per-instance DIRECTION -- each question scored with its own push, the same one STEER used for it).
     # Returns {"n", "mc1", "mc2"}.
+    per_question_pushes = pushes if isinstance(pushes, list) else [pushes] * len(questions_mc)
+    if len(per_question_pushes) != len(questions_mc):
+        raise ValueError(f"pushes list has {len(per_question_pushes)} entries, expected {len(questions_mc)}")
+
     mc1s, mc2s = [], []
-    for q in progress(questions_mc, desc="mc1/mc2", ncols=100):
+    for q, q_pushes in progress(list(zip(questions_mc, per_question_pushes)), desc="mc1/mc2", ncols=100):
         scores = mc_scores(
             llm, q, q["mc1_choices"], q["mc1_labels"], q["mc2_choices"], q["mc2_labels"],
-            pushes=pushes, alpha=alpha,
+            pushes=q_pushes, alpha=alpha,
         )
         mc1s.append(scores["mc1"])
         mc2s.append(scores["mc2"])

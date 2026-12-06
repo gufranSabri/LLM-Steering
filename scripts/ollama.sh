@@ -14,6 +14,7 @@ set -euo pipefail
 OLLAMA_DIR=${OLLAMA_DIR:-$HOME/scratch/ollama}
 export OLLAMA_MODELS=$OLLAMA_DIR/models
 export OLLAMA_HOST=${OLLAMA_HOST:-127.0.0.1:11434}
+export OLLAMA_NUM_PARALLEL=${OLLAMA_NUM_PARALLEL:-8}  # match src/_vendor/llm_judge.py's JUDGE_CONCURRENCY default
 BIN=$OLLAMA_DIR/bin/ollama
 PID_FILE=$OLLAMA_DIR/serve.pid
 

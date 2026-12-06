@@ -3,16 +3,13 @@ qkv_lens:
   alpha: 15.0            # matches configs/iti.yaml
   num_fold: 2            # matches configs/iti.yaml
   val_ratio: 0.2         # matches configs/iti.yaml
-  use_center_of_mass: true
   seed: 42               # matches configs/iti.yaml
   max_new_tokens: 50
-  judge_backend: ollama        # "ollama" (local, free) | "novita" (hosted, paid) -- run() does generation for all folds, releases the HF model, THEN judges, so ollama never shares GPU memory with the HF model (see src/qkv_lens/run.py's two-pass structure)
+  judge_backend: ollama        # "ollama" (local, free) | "novita" (hosted, paid)
   judge_model: qwen3.8:27b
-  capability_n_examples: 200   # held-out corpus size for the CE/KL side-check
-  eval_mc: true                 # MC1/MC2 is the metric REAL's own release actually reports
   attribution_n_examples: 100   # held-out QKV-Lens examples IG attribution runs over
-  steer_site: o_proj            # "o_proj" (default) | "q_proj" | "both" -- see src/qkv_lens/locate.py
-  # alpha_o_proj / alpha_q_proj: per-site alpha overrides, unset = use `alpha` above for that site.
-  # Needed for steer_site: both, since q_proj's activation scale is 5-20x o_proj's at alpha=15
-  # (see docs/qkv_lens_improvement_plan.md) -- e.g. alpha_o_proj: 15.0, alpha_q_proj: 3.0
-  direction_mode: mass_mean     # "mass_mean" (default) | "3c" -- see src/qkv_lens/direction_3c.py. "3c" requires steer_site: o_proj.
+  batch_size: 16                # STEER generation batch size; lower if the GPU OOMs
+  direction_n_clusters: 2         # DIRECTION's own k-means cluster count (which push vector); 1 = one global push
+  locate_n_clusters: 1            # LOCATE's own, independent k-means cluster count (which head set); 1 = today's single global head set
+  locate_token_pool: mean         # "mean" | "max" -- pools one example's own per-token |IG| into its (L, M) map
+  locate_example_pool: mean       # "mean" | "max" -- pools the per-example (L, M) maps into LOCATE's final head scores

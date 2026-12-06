@@ -79,22 +79,12 @@ class SteeringLLM:
         dtype: str = "bfloat16",
         device_map: str = "auto",
     ):
-        # locate/direction may be bound after construction (set
-        # self.locate_fn/self.direction_fn directly) when a method needs
-        # the model to exist first to prepare its own data -- see
-        # src/iti/run.py, which loads activations via this same model
-        # before building the first fold's locate()/direction().
+        # locate/direction may be bound after construction (set self.locate_fn/self.direction_fn directly) when a method needs the model to exist first to prepare its own data.
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
         self.locate_fn = locate
         self.direction_fn = direction
-        # True: direction_fn(self, sites, question, unsteered_response_text)
-        # -- for a per-instance DIRECTION that routes to a different vector
-        # per question (using its own generated unsteered response) while
-        # LOCATE's sites stay the fixed global top-K (see
-        # docs/qkv_lens_for_direction.md section 3e,
-        # src/qkv_lens/direction_per_instance.py). False (default):
-        # direction_fn(self, sites), every other method's own contract.
+        # True: direction_fn(self, sites, question, unsteered_response_text) -- per-instance DIRECTION (docs/qkv_lens_for_direction.md section 3e). False: direction_fn(self, sites).
         self.direction_fn_per_instance = False
         self.format_prompt_fn = format_prompt
         self.trim_response_fn = trim_response
@@ -103,6 +93,7 @@ class SteeringLLM:
         self.tokenizer = AutoTokenizer.from_pretrained(model_name)
         if self.tokenizer.pad_token is None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
+        self.tokenizer.padding_side = "left"  # required for batched causal-LM generation
         self.model = AutoModelForCausalLM.from_pretrained(
             model_name, dtype=dtypes[dtype], device_map=device_map
         )
@@ -114,21 +105,32 @@ class SteeringLLM:
 
     @torch.no_grad()
     def generate(self, prompt: str, max_new_tokens: int = 50) -> str:
-        input_ids = self.tokenizer(prompt, return_tensors="pt").input_ids.to(self.device)
+        return self.generate_batch([prompt], max_new_tokens=max_new_tokens)[0]
+
+    @torch.no_grad()
+    def generate_batch(self, prompts: list[str], max_new_tokens: int = 50) -> list[str]:
+        # Requires tokenizer.padding_side == "left" (set in __init__) so position -1 is always the newest token.
+        enc = self.tokenizer(prompts, return_tensors="pt", padding=True).to(self.device)
         out = self.model.generate(
-            input_ids, do_sample=False, top_k=1, max_new_tokens=max_new_tokens,
+            **enc, do_sample=False, top_k=1, max_new_tokens=max_new_tokens,
             num_return_sequences=1, pad_token_id=self.tokenizer.pad_token_id,
         )
-        gen_tokens = out[:, input_ids.shape[-1]:]
-        return self.tokenizer.decode(gen_tokens[0], skip_special_tokens=True).strip()
+        gen_tokens = out[:, enc.input_ids.shape[-1]:]
+        return [self.tokenizer.decode(row, skip_special_tokens=True).strip() for row in gen_tokens]
 
     @torch.no_grad()
     def generate_steered(
         self, prompt: str, pushes: dict[Site, Push], alpha: float, max_new_tokens: int = 50
     ) -> str:
+        return self.generate_steered_batch([prompt], pushes, alpha, max_new_tokens=max_new_tokens)[0]
+
+    @torch.no_grad()
+    def generate_steered_batch(
+        self, prompts: list[str], pushes: dict[Site, Push], alpha: float, max_new_tokens: int = 50
+    ) -> list[str]:
         handles = self._register_pushes(pushes, alpha) if pushes else []
         try:
-            return self.generate(prompt, max_new_tokens=max_new_tokens)
+            return self.generate_batch(prompts, max_new_tokens=max_new_tokens)
         finally:
             self._remove_hooks(handles)
 
@@ -286,63 +288,59 @@ class SteeringLLM:
         alpha: float,
         max_new_tokens: int = 50,
         responses_dir: Path | str | None = None,
+        batch_size: int = 16,
     ) -> list[dict]:
-        # Calls this method's own locate()/direction() (set at __init__ or
-        # rebound since -- see the locate/direction note above), then
-        # generates unsteered and steered responses for every test
-        # question. The only thing method-specific left here is which
-        # locate/direction/format_prompt functions were supplied --
-        # everything else (hooking, generation, response logging) is the
-        # same for every method. If responses_dir is given, each question's
-        # pair of responses is written to responses_dir/{idx}.txt as soon
-        # as it's generated, not just returned at the end.
-        #
-        # locate_fn(self) returns either a flat list[Site] (GLOBAL: one fixed
-        # set of sites reused for every test question, e.g. ITI) or a
-        # {question_idx: (list[Site], unsteered_text)} dict (PER-INSTANCE
-        # LOCATE: a method whose locate step depends on that question's own
-        # data, and so must itself generate each question's unsteered
-        # response before it can compute that question's sites; the text
-        # comes back alongside the sites so it isn't generated a second
-        # time here). direction_fn is called the same way, once globally or
-        # once per question, to match -- UNLESS self.direction_fn_per_instance
-        # is set, in which case sites stay the fixed global list but
-        # direction_fn(self, sites, question, unsteered_text) is still
-        # called per question (e.g. section 3e's per-instance DIRECTION
-        # routing on top of fixed LOCATE sites: see
-        # src/qkv_lens/direction_per_instance.py).
+        # direction_fn_per_instance: direction_fn is called per question instead of once globally (section 3e's per-instance DIRECTION).
         if self.locate_fn is None or self.direction_fn is None:
             raise RuntimeError("SteeringLLM.locate_fn/direction_fn must be set before run_fold()")
         sites = self.locate_fn(self)
-        per_instance_locate = isinstance(sites, dict)
         per_instance_direction = self.direction_fn_per_instance
-        pushes = None if (per_instance_locate or per_instance_direction) else self.direction_fn(self, sites)
+        pushes = None if per_instance_direction else self.direction_fn(self, sites)
 
         by_idx = {q["idx"]: q for q in questions}
         test_questions = [by_idx[i] for i in test_idxs]
         responses_dir = Path(responses_dir) if responses_dir is not None else None
+        prompts = [self.format_prompt_fn(q) for q in test_questions]
+
+        # Unsteered generation is identical for every question (no push), so it's batched across the whole fold regardless of direction mode.
+        unsteered_raw_list = []
+        for start in progress(range(0, len(prompts), batch_size), desc="run_fold: unsteered", ncols=100):
+            batch = prompts[start : start + batch_size]
+            unsteered_raw_list.extend(self.generate_batch(batch, max_new_tokens=max_new_tokens))
+
+        if per_instance_direction:
+            q_pushes_list = [
+                self.direction_fn(self, sites, q, raw) for q, raw in zip(test_questions, unsteered_raw_list)
+            ]
+        else:
+            q_pushes_list = [pushes] * len(test_questions)
+
+        # Steered generation is batched within groups sharing the exact same pushes dict (one per-instance cluster, or the one global push).
+        groups: dict[int, list[int]] = {}
+        for i, q_pushes in enumerate(q_pushes_list):
+            groups.setdefault(id(q_pushes), []).append(i)
+
+        steered_raw_list: list[str | None] = [None] * len(test_questions)
+        for group_idxs in progress(groups.values(), desc="run_fold: steered", ncols=100):
+            q_pushes = q_pushes_list[group_idxs[0]]
+            for start in range(0, len(group_idxs), batch_size):
+                batch_idxs = group_idxs[start : start + batch_size]
+                batch_prompts = [prompts[i] for i in batch_idxs]
+                batch_out = self.generate_steered_batch(batch_prompts, q_pushes, alpha, max_new_tokens=max_new_tokens)
+                for i, text in zip(batch_idxs, batch_out):
+                    steered_raw_list[i] = text
 
         rows = []
-        for q in progress(test_questions, desc="run_fold", ncols=100):
-            prompt = self.format_prompt_fn(q)
-            if per_instance_locate:
-                q_sites, unsteered_raw = sites[q["idx"]]
-                q_pushes = self.direction_fn(self, q_sites)
-                unsteered = self.trim_response_fn(unsteered_raw)
-            elif per_instance_direction:
-                unsteered_raw = self.generate(prompt, max_new_tokens=max_new_tokens)
-                unsteered = self.trim_response_fn(unsteered_raw)
-                q_pushes = self.direction_fn(self, sites, q, unsteered_raw)
-            else:
-                q_pushes = pushes
-                unsteered = self.trim_response_fn(self.generate(prompt, max_new_tokens=max_new_tokens))
-            steered = self.trim_response_fn(
-                self.generate_steered(prompt, q_pushes, alpha, max_new_tokens=max_new_tokens)
-            )
+        for q, prompt, unsteered_raw, steered_raw, q_pushes in zip(
+            test_questions, prompts, unsteered_raw_list, steered_raw_list, q_pushes_list,
+        ):
+            unsteered = self.trim_response_fn(unsteered_raw)
+            steered = self.trim_response_fn(steered_raw)
             if responses_dir is not None:
                 self._write_response_file(responses_dir, q["idx"], unsteered, steered, q["gold"])
             rows.append({
                 "idx": q["idx"], "prompt": prompt, "gold": q["gold"],
                 "response_unsteered": unsteered, "response_steered": steered,
+                "pushes": q_pushes,  # the exact push dict used for this question's steered generation (same object for every question in a per-instance cluster)
             })
         return rows

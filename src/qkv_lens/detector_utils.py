@@ -396,12 +396,15 @@ def load_examples(
 
 
 def attribution_field(
-    detector: LoadedDetector, images: torch.Tensor, mask: torch.Tensor, n_steps: int = 32,
+    detector: LoadedDetector, images: torch.Tensor, mask: torch.Tensor, n_steps: int = 32, token_pool: str = "mean",
 ) -> torch.Tensor:
-    # images: (T, C, L, M), mask: (T,) -> returns (L, M), |attribution| mean-pooled
-    # over tokens and the channel axis. Baseline is all-zeros (the
-    # standardized field's own per-channel mean, since _normalize already
-    # ran), matching QKV-Lens/src/cam.py's integrated_gradients exactly.
+    # images: (T, C, L, M), mask: (T,) -> returns (L, M), |attribution| pooled over
+    # tokens (mean or max; channel axis is always meaned, it's a single "H" channel
+    # for every source this repo uses). Baseline is all-zeros (the standardized
+    # field's own per-channel mean, since _normalize already ran), matching
+    # QKV-Lens/src/cam.py's integrated_gradients exactly.
+    if token_pool not in ("mean", "max"):
+        raise ValueError(f"token_pool must be 'mean' or 'max', got {token_pool!r}")
     model, device = detector.model, detector.device
     images = images.unsqueeze(0).to(device)  # (1, T, C, L, M)
     mask_b = mask.unsqueeze(0).to(device)
@@ -421,8 +424,10 @@ def attribution_field(
 
     avg_grad = grad_sum / n_steps
     attribution = (diff * avg_grad).squeeze(0)  # (T, C, L, M)
-    attribution = attribution[mask]              # real tokens only
-    return attribution.abs().mean(dim=(0, 1)).detach().cpu()  # (L, M)
+    attribution = attribution[mask].abs().mean(dim=1)  # (T, L, M): real tokens only, channel axis meaned
+    if token_pool == "max":
+        return attribution.max(dim=0).values.detach().cpu()  # (L, M)
+    return attribution.mean(dim=0).detach().cpu()  # (L, M)
 
 
 def signed_gradient_field(detector: LoadedDetector, images: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:

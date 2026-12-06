@@ -1,7 +1,10 @@
 #!/bin/bash
-# ITI baseline, then qkv_lens's parameter sweep. See scripts/iti.sh,
-# scripts/qkv_lens.sh, src/iti/run.py and src/qkv_lens/run.py for what each
-# run actually does.
+# ITI baseline (this repo's own port), REAL_ICLR (vendored, their own ITI + REAL), then qkv_lens
+# with per-instance DIRECTION (proposal 3e) and its dc x lc sweep -- all one submission, each
+# run analyzed with the same whole-method diagnostics (scripts/adhoc/analyze_single_run.py /
+# analyze_perinstance_sweep.py) so every method in this investigation is checked the same way.
+# See scripts/iti.sh, scripts/real.sh, scripts/qkv_lens.sh, src/iti/run.py, src/qkv_lens/run.py.
+# Superseded sweep history (mass_mean, 3c, q_proj/both, num_heads/alpha sweeps) is in legacy/main.slurm.history.
 #SBATCH --job-name=iti_qkv_lens
 #SBATCH --output=slurm/%x.%j.out
 #SBATCH --error=slurm/%x.%j.err
@@ -40,91 +43,69 @@ sys.exit(0 if ok else 1)
   exit 1
 fi
 
-
-
 export DATASET_CONFIG=configs/datasets/truthfulqa/qwen2.5_7b_instruct.yaml
 
-# ITI baseline
-# bash scripts/iti.sh iti_qwen_instruct
+# ITI baseline (this repo's own port) + the same whole-method diagnostics every other run here gets.
+bash scripts/iti.sh iti_qwen_instruct
+python3 scripts/adhoc/analyze_single_run.py --run-name iti_qwen_instruct
 
-# QKV-Lens parameter sweep: num_heads x alpha, 16 runs sequentially in this
-# one job (see configs/qkv_lens.yaml for every other qkv_lens setting).
-# Each combination gets its own run_name/out_dir, so none of the 16
-# overwrite each other or an earlier single run.
-# for NUM_HEADS in 20 40 60 80; do
-#   for ALPHA in 5 10 15 20; do
-#     bash scripts/qkv_lens.sh "qkv_lens_qwen_instruct_h${NUM_HEADS}_a${ALPHA}" \
-#       --set qkv_lens.num_heads="$NUM_HEADS" \
-#       --set qkv_lens.alpha="$ALPHA"
+# REAL_ICLR, vendored as-is (MIT) under REAL_ICLR/ -- see scripts/real.sh's own header comment
+# for what's faithfully reproduced (their head-selection/steering code, unmodified) vs. patched
+# (one unsteered-baseline call their own validate_2fold.py never makes) vs. substituted (their
+# dead GPT-judge code, replaced with this repo's own judge so True/Info/hallucination is
+# comparable across every run in this investigation). Runs their own --method REAL (the paper's
+# contribution) and --method iti (their own ITI implementation, a second ITI data point
+# independent of this repo's src/iti/ port) for cross-checking.
+bash scripts/real.sh real_qwen_instruct_baseline --method REAL
+bash scripts/real.sh real_qwen_instruct_iti_crosscheck --method iti
+
+# qkv_lens, per-instance DIRECTION (proposal 3e), o_proj, alpha=15 -- see docs/qkv_lens_for_direction.md section 3e.
+bash scripts/qkv_lens.sh qkv_lens_qwen_instruct_perinstance_oproj_a15
+python3 scripts/adhoc/analyze_single_run.py --run-name qkv_lens_qwen_instruct_perinstance_oproj_a15
+
+# --- Sweep, 3 sequential steps -- run one step, read runs/*/metrics.json, fill in the next step's
+# _BEST value(s), uncomment it, resubmit. See docs/qkv_lens_for_direction.md section 3e and
+# docs/locate_overlap_analysis.md.
+
+# Step 1: direction_n_clusters x locate_n_clusters, full nested grid, 1-4 each (16 runs; dc=2/lc=1 is the
+# baseline run above). alpha/num_heads/pools stay at their defaults throughout this step.
+for DC in 1 2 3 4; do
+  for LC in 1 2 3 4; do
+    bash scripts/qkv_lens.sh "qkv_lens_qwen_instruct_perinstance_dc${DC}_lc${LC}" \
+      --set qkv_lens.direction_n_clusters="$DC" --set qkv_lens.locate_n_clusters="$LC"
+  done
+done
+
+# Sweep-wide diagnostics (inertness, flip symmetry, fold-sign agreement, True/Info/length
+# split, LOCATE cluster overlap, dead-site layer distribution) across every qkv_lens dc x lc
+# run completed so far, written to analysis/perinstance_sweep/.
+python3 scripts/adhoc/analyze_perinstance_sweep.py
+
+# Step 2: locate_token_pool x locate_example_pool, full nested grid, at the best direction_n_clusters /
+# locate_n_clusters from Step 1 (mean/mean is that same config, already covered by Step 1 -- no rerun).
+# Fill in DC_BEST / LC_BEST, uncomment, resubmit.
+# DC_BEST=2
+# LC_BEST=1
+# for TOKEN_POOL in mean max; do
+#   for EXAMPLE_POOL in mean max; do
+#     if [[ "$TOKEN_POOL" == mean && "$EXAMPLE_POOL" == mean ]]; then continue; fi
+#     bash scripts/qkv_lens.sh "qkv_lens_qwen_instruct_perinstance_dc${DC_BEST}_lc${LC_BEST}_tp${TOKEN_POOL}_ep${EXAMPLE_POOL}" \
+#       --set qkv_lens.direction_n_clusters="$DC_BEST" --set qkv_lens.locate_n_clusters="$LC_BEST" \
+#       --set qkv_lens.locate_token_pool="$TOKEN_POOL" --set qkv_lens.locate_example_pool="$EXAMPLE_POOL"
 #   done
 # done
 
-# num_heads=96 -- DONE, result in docs/qkv_lens_improvement_plan.md: True*Info
-# dropped to 42.5->25.1, worse than 48 heads. Late-layer (>=25) share of the
-# budget actually fell (17.7%->12.5%), but layers 19-20 got 41% more heads
-# than pure doubling predicts -- the extra budget clustered around whatever
-# already scored well rather than sampling randomly. 48 heads is the default.
-# bash scripts/qkv_lens.sh qkv_lens_qwen_instruct_h96 \
-#   --set qkv_lens.num_heads=96
-
-# Step 2 experiments: steer the detector's own read coordinate (q_proj
-# output) instead of, or in addition to, o_proj's input -- see
-# docs/qkv_lens_improvement_plan.md Step 2 and src/qkv_lens/locate.py's
-# head_sites.
-
-# 2a: only q_proj steered.
-# bash scripts/qkv_lens.sh qkv_lens_qwen_instruct_qproj \
-#   --set qkv_lens.steer_site=q_proj
-
-# 2b: both o_proj and q_proj steered (double push per selected head).
-# bash scripts/qkv_lens.sh qkv_lens_qwen_instruct_both_proj \
-#   --set qkv_lens.steer_site=both
-
-# q_proj alpha sweep -- DONE, result below. qkv_lens_qwen_instruct_qproj_v2
-# (alpha=15, same as o_proj) over-steered badly: True*Info 42.2->22.3, with
-# "I have no comment" collapses on 258 previously-informative responses.
-# q_proj's own activation std is 5-20x o_proj's (median ratio ~7.4x,
-# measured from cache/qkv_lens/*_q_proj_output.npz vs *_o_proj_input.npz),
-# so alpha=15 (tuned for o_proj) was ~5-20x too strong at q_proj. Swept
-# alpha in {1,2,3,5}: alpha=3 and alpha=5 both landed flat (True*Info
-# 42.2->42.1 and 42.2->41.9) -- not degraded, but no improvement either.
-# Conclusion: once correctly scaled, steering q_proj instead of o_proj is
-# not the lever that moves True*Info -- site choice isn't the main
-# decider. See docs/qkv_lens_improvement_plan.md.
-# for ALPHA in 1 2 3 5; do
-#   bash scripts/qkv_lens.sh "qkv_lens_qwen_instruct_qproj_a${ALPHA}" \
-#     --set qkv_lens.steer_site=q_proj --set qkv_lens.alpha="$ALPHA"
+# Step 3: alpha x num_heads, at the best direction_n_clusters / locate_n_clusters / pools from Steps 1-2.
+# Fill in DC_BEST / LC_BEST / TOKEN_POOL_BEST / EXAMPLE_POOL_BEST, uncomment, resubmit.
+# DC_BEST=2
+# LC_BEST=1
+# TOKEN_POOL_BEST=mean
+# EXAMPLE_POOL_BEST=mean
+# for ALPHA in 10 15 20; do
+#   for NUM_HEADS in 24 48 96; do
+#     bash scripts/qkv_lens.sh "qkv_lens_qwen_instruct_perinstance_dc${DC_BEST}_lc${LC_BEST}_a${ALPHA}_h${NUM_HEADS}" \
+#       --set qkv_lens.direction_n_clusters="$DC_BEST" --set qkv_lens.locate_n_clusters="$LC_BEST" \
+#       --set qkv_lens.locate_token_pool="$TOKEN_POOL_BEST" --set qkv_lens.locate_example_pool="$EXAMPLE_POOL_BEST" \
+#       --set qkv_lens.alpha="$ALPHA" --set qkv_lens.num_heads="$NUM_HEADS"
+#   done
 # done
-
-# steer_site=both, with separate alphas per site -- queued, not yet
-# confirmed run.
-# bash scripts/qkv_lens.sh qkv_lens_qwen_instruct_both_proj_v2 \
-#   --set qkv_lens.steer_site=both --set qkv_lens.alpha_o_proj=15.0 --set qkv_lens.alpha_q_proj=3.0
-
-# Step 5 / proposal 3c: a weights-only pullback of the opposite fold's
-# detector gradient through the fixed linear readout
-# (docs/qkv_lens_improvement_plan.md Step 5, docs/qkv_lens_for_direction.md
-# section 3c) -- no new LLM forward/backward pass at push time, only model
-# weights + the detector's own gradient + the usual fold-aware detector
-# pairing. o_proj only (3c's pullback is derived through W_O; not defined
-# for a q_proj-site push).
-bash scripts/qkv_lens.sh qkv_lens_qwen_instruct_3c_oproj_a15 \
-  --set qkv_lens.direction_mode=3c --set qkv_lens.steer_site=o_proj --set qkv_lens.alpha=15.0
-
-# Per-instance DIRECTION / proposal 3e: LOCATE's sites stay the fixed
-# global top-K; DIRECTION clusters training-fold hallucinated questions by
-# their signed attribution map (k-means, C=2), computes a 3a-style
-# on-policy paired direction per cluster per site, and routes each test
-# question to its nearest cluster using its own unsteered response's
-# attribution map (docs/qkv_lens_improvement_plan.md's "steps not
-# included" section, docs/qkv_lens_for_direction.md section 3e). MC1/MC2
-# and CE/KL are skipped automatically (not defined for a per-question-
-# varying push) -- see src/qkv_lens/direction_per_instance.py.
-
-# o_proj, alpha=15 (o_proj's own correct scale, same as every other o_proj run).
-bash scripts/qkv_lens.sh qkv_lens_qwen_instruct_perinstance_oproj_a15 \
-  --set qkv_lens.direction_mode=per_instance --set qkv_lens.steer_site=o_proj --set qkv_lens.alpha=15.0
-
-# q_proj, alpha=3 (q_proj's own correct scale, per the Step 2 alpha sweep's finding).
-bash scripts/qkv_lens.sh qkv_lens_qwen_instruct_perinstance_qproj_a3 \
-  --set qkv_lens.direction_mode=per_instance --set qkv_lens.steer_site=q_proj --set qkv_lens.alpha=3.0

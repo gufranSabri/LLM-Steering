@@ -3,6 +3,8 @@
 # training outputs
 /runs/
 /cache/
+# regeneratable from /runs/*/metrics.json + run.log via scripts/adhoc/analyze_*.py
+/analysis/
 # downloaded model weights (e.g. BLEURT)
 /models/
 # generated experiment scripts
@@ -20,6 +22,8 @@
 /main-res/
 # all_experiments.sh progress logs
 /logs/
+# superseded direction_mode/steer_site variants, kept out of the live tree
+/legacy/
 
 /docs/*
 # ...except the hand-written experiment/figure/table catalog -- source, not

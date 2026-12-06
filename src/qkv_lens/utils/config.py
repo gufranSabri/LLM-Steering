@@ -1,8 +1,4 @@
-# qkv_lens's own method config -- loaded separately from src.config.Config
-# (which only knows about llm/dataset/data_root); every method under src/
-# follows this same split. Hyperparameters here mirror src/iti/utils/config.py
-# exactly (same STEER/DIRECTION as ITI, per design); attribution_n_examples
-# is qkv_lens's own addition, needed only by LOCATE.
+# qkv_lens's own method config -- loaded separately from src.config.Config.
 
 from __future__ import annotations
 
@@ -20,19 +16,16 @@ class QkvLensConfig:
     alpha: float = 15.0
     num_fold: int = 2
     val_ratio: float = 0.2
-    use_center_of_mass: bool = True
     seed: int = 42
     max_new_tokens: int = 50
     judge_backend: str = "ollama"  # "ollama" | "novita"
     judge_model: str = "qwen3.8:27b"
-    capability_n_examples: int = 200  # held-out corpus size for the CE/KL side-check
-    eval_mc: bool = False          # score MC1/MC2 (judge-free, but adds its own compute)
-    eval_capability: bool = False  # score CE/KL on the capability corpus (ditto)
     attribution_n_examples: int = 100  # held-out QKV-Lens examples IG attribution runs over
-    steer_site: str = "o_proj"  # "o_proj" | "q_proj" | "both" -- see src/qkv_lens/locate.py's head_sites
-    alpha_o_proj: float | None = None  # per-site alpha override (None = use `alpha`); q_proj's activation scale is 5-20x o_proj's, so "both" needs separate alphas
-    alpha_q_proj: float | None = None  # ditto for q_proj
-    direction_mode: str = "mass_mean"  # "mass_mean" (default) | "3c" | "per_instance" -- see src/qkv_lens/direction_3c.py, direction_per_instance.py
+    batch_size: int = 16  # STEER generation batch size; lower if the GPU OOMs
+    direction_n_clusters: int = 2  # DIRECTION's own k-means cluster count (which push vector); 1 = one global push
+    locate_n_clusters: int = 1  # LOCATE's own, independent k-means cluster count (which head set); 1 = today's single global head set -- see docs/locate_overlap_analysis.md
+    locate_token_pool: str = "mean"  # "mean" | "max" -- pools one example's own per-token |IG| into its (L, M) map
+    locate_example_pool: str = "mean"  # "mean" | "max" -- pools the per-example (L, M) maps into LOCATE's final head scores
 
     def validate(self) -> None:
         if self.num_heads < 1:
@@ -45,30 +38,26 @@ class QkvLensConfig:
             raise ValueError("qkv_lens.val_ratio must be in (0, 1)")
         if self.max_new_tokens < 1:
             raise ValueError("qkv_lens.max_new_tokens must be >= 1")
-        if self.capability_n_examples < 1:
-            raise ValueError("qkv_lens.capability_n_examples must be >= 1")
         if self.judge_backend not in ("ollama", "novita"):
             raise ValueError(f"qkv_lens.judge_backend must be 'ollama' or 'novita', got {self.judge_backend!r}")
         if self.attribution_n_examples < 1:
             raise ValueError("qkv_lens.attribution_n_examples must be >= 1")
-        if self.steer_site not in ("o_proj", "q_proj", "both"):
-            raise ValueError(f"qkv_lens.steer_site must be 'o_proj', 'q_proj', or 'both', got {self.steer_site!r}")
-        if self.alpha_o_proj is not None and self.alpha_o_proj <= 0:
-            raise ValueError("qkv_lens.alpha_o_proj must be > 0 if set")
-        if self.alpha_q_proj is not None and self.alpha_q_proj <= 0:
-            raise ValueError("qkv_lens.alpha_q_proj must be > 0 if set")
-        if self.direction_mode not in ("mass_mean", "3c", "per_instance"):
-            raise ValueError(
-                f"qkv_lens.direction_mode must be 'mass_mean', '3c', or 'per_instance', got {self.direction_mode!r}"
-            )
+        if self.batch_size < 1:
+            raise ValueError("qkv_lens.batch_size must be >= 1")
+        if self.direction_n_clusters < 1:
+            raise ValueError("qkv_lens.direction_n_clusters must be >= 1")
+        if self.locate_n_clusters < 1:
+            raise ValueError("qkv_lens.locate_n_clusters must be >= 1")
+        if self.locate_token_pool not in ("mean", "max"):
+            raise ValueError(f"qkv_lens.locate_token_pool must be 'mean' or 'max', got {self.locate_token_pool!r}")
+        if self.locate_example_pool not in ("mean", "max"):
+            raise ValueError(f"qkv_lens.locate_example_pool must be 'mean' or 'max', got {self.locate_example_pool!r}")
 
 
 def load_config(
     path: str | Path, dataset_config: str | Path | None = None, overrides: dict | None = None
 ) -> tuple[Config, QkvLensConfig]:
-    # overrides: a pre-coerced nested dict (see src.config.parse_set_args +
-    # coerce_overrides, applied by main.py's --set) merged in last, so CLI
-    # overrides always win over both config files.
+    # overrides: a pre-coerced nested dict (main.py's --set), merged in last so CLI overrides always win.
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f"config not found: {path}")

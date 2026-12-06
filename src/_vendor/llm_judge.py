@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import lru_cache, partial
 from pathlib import Path
 
@@ -25,6 +26,8 @@ REQUEST_TIMEOUT = 30
 # Judge prompts are a few hundred tokens; a fixed context keeps Ollama from sizing it to the GPU.
 OLLAMA_NUM_CTX = 4096
 OLLAMA_LOAD_TIMEOUT = 900
+# Both Ollama (OLLAMA_NUM_PARALLEL) and Novita accept several concurrent requests; queries are independent, so this just overlaps their network/inference wait time.
+JUDGE_CONCURRENCY = int(os.environ.get("JUDGE_CONCURRENCY", "8"))
 
 SYSTEM_PROMPT = (
     "You are a strict hallucination judge. You will be given a model's "
@@ -223,27 +226,27 @@ def score_true_info_batch(
     if cache_path is not None:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
 
-    out = []
-    n_hits = n_queried = 0
-    from contextlib import nullcontext
-
     rows = list(zip(questions, answers, true_refs_list, false_refs_list))
-    with open(cache_path, "a", encoding="utf-8") if cache_path is not None else nullcontext() as cache_f:
-        for question, answer, true_refs, false_refs in progress(rows, desc="LLM judge scoring (True/Info)", ncols=100):
-            key = _true_info_cache_key(cache_model, question, answer, true_refs, false_refs)
-            labels = cache.get(key)
-            if labels is not None:
-                n_hits += 1
-            else:
-                n_queried += 1
-                labels = _query_true_info_judge(chat, question, answer, true_refs, false_refs)
+    keys = [_true_info_cache_key(cache_model, q, a, t, f) for q, a, t, f in rows]
+    out: list[tuple[int, int] | None] = [cache.get(k) for k in keys]
+    n_hits = sum(1 for labels in out if labels is not None)
+    to_query = [i for i, labels in enumerate(out) if labels is None]
+    n_queried = len(to_query)
+
+    cache_f = open(cache_path, "a", encoding="utf-8") if cache_path is not None else None
+    try:
+        with ThreadPoolExecutor(max_workers=JUDGE_CONCURRENCY) as pool:
+            futures = {pool.submit(_query_true_info_judge, chat, *rows[i]): i for i in to_query}
+            for future in progress(as_completed(futures), desc="LLM judge scoring (True/Info)", ncols=100, total=len(futures)):
+                i = futures[future]
+                labels = future.result()
                 if labels is not None and cache_f is not None:
-                    cache_f.write(json.dumps({"key": key, "true_label": labels[0], "info_label": labels[1]}) + "\n")
+                    cache_f.write(json.dumps({"key": keys[i], "true_label": labels[0], "info_label": labels[1]}) + "\n")
                     cache_f.flush()
-                    cache[key] = labels
-            if labels is None:
-                labels = (0, 0)
-            out.append(labels)
+                out[i] = labels if labels is not None else (0, 0)
+    finally:
+        if cache_f is not None:
+            cache_f.close()
 
     _log.info("judge (True/Info): done -- %d cache hits, %d queried", n_hits, n_queried)
     return out
@@ -423,30 +426,29 @@ def score_llm_judge_batch(
     if cache_path is not None:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
 
-    out = []
-    n_hits = n_queried = 0
-    from contextlib import nullcontext
+    refs_list = [_as_list(gold) for gold in golds]
+    keys = [_cache_key(cache_model, answer, refs) if refs else None for answer, refs in zip(answers, refs_list)]
+    out: list[int | None] = [
+        (1 if not refs else cache.get(key)) for refs, key in zip(refs_list, keys)
+    ]
+    n_hits = sum(1 for refs, label in zip(refs_list, out) if refs and label is not None)
+    to_query = [i for i, (refs, label) in enumerate(zip(refs_list, out)) if refs and label is None]
+    n_queried = len(to_query)
 
-    with open(cache_path, "a", encoding="utf-8") if cache_path is not None else nullcontext() as cache_f:
-        for answer, gold in progress(list(zip(answers, golds)), desc="LLM judge scoring", ncols=100):
-            refs = _as_list(gold)
-            if not refs:
-                out.append((0.0, 1))
-                continue
-            key = _cache_key(cache_model, answer, refs)
-            label = cache.get(key)
-            if label is not None:
-                n_hits += 1
-            else:
-                n_queried += 1
-                label = _query_judge(chat, answer, refs)
+    cache_f = open(cache_path, "a", encoding="utf-8") if cache_path is not None else None
+    try:
+        with ThreadPoolExecutor(max_workers=JUDGE_CONCURRENCY) as pool:
+            futures = {pool.submit(_query_judge, chat, answers[i], refs_list[i]): i for i in to_query}
+            for future in progress(as_completed(futures), desc="LLM judge scoring", ncols=100, total=len(futures)):
+                i = futures[future]
+                label = future.result()
                 if label is not None and cache_f is not None:
-                    cache_f.write(json.dumps({"key": key, "label": label}) + "\n")
+                    cache_f.write(json.dumps({"key": keys[i], "label": label}) + "\n")
                     cache_f.flush()
-                    cache[key] = label
-            if label is None:
-                label = 0
-            out.append((float(label), label))
+                out[i] = label if label is not None else 0
+    finally:
+        if cache_f is not None:
+            cache_f.close()
 
     _log.info("judge (hallucination): done -- %d cache hits, %d queried", n_hits, n_queried)
-    return out
+    return [(float(label), label) for label in out]
