@@ -41,7 +41,7 @@ def evaluate_mc(
     questions_mc: list[dict],  # [{"idx", "question", "mc1_choices", "mc1_labels", "mc2_choices", "mc2_labels"}, ...]
     pushes: dict[Site, Push] | list[dict[Site, Push] | None] | None = None,
     alpha: float = 0.0,
-    row_batch_size: int = 32,
+    row_batch_size: int = 12,
 ) -> dict:
     # pushes: one dict shared by every question, or a list aligned with questions_mc (per-instance DIRECTION). Questions sharing the identical pushes object are batched together via answer_logprobs_multi_batch.
     # row_batch_size caps (prompt, choice) ROWS per forward pass, not questions -- a question contributes

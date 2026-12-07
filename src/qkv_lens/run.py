@@ -132,6 +132,8 @@ def _generate_fold(
         row["false_refs"] = q["false_refs"]
 
     # MC1/MC2: each question scored with its own push (rows[i]["pushes"], the same one STEER used for it). CE/KL stays undefined -- its capability corpus was never routed to a cluster.
+    gc.collect()
+    torch.cuda.empty_cache()  # STEER's generate() leaves cache allocator fragments that can starve the lm_head's large contiguous allocation
     log.info(f"EVAL: scoring MC1/MC2 on {len(test_questions)} questions (unsteered + own per-question push)")
     mc_unsteered = evaluate_mc(llm, test_questions)
     mc_steered = evaluate_mc(llm, test_questions, pushes=[row["pushes"] for row in rows], alpha=1.0)

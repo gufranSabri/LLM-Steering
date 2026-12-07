@@ -1,0 +1,29 @@
+real_lofit:
+  num_heads: 32          # K, matches REAL paper's own Table ("32 for REAL_LoFiT"), not ITI's 48
+  num_fold: 2
+  val_ratio: 0.2
+  seed: 42
+  max_new_tokens: 50
+  judge_backend: ollama        # "ollama" (local, free) | "novita" (hosted, paid)
+  judge_model: qwen3.8:27b
+  eval_mc: true
+
+  # LOCATE: REAL's own VQ-AE + AUC scoring (shared with real_iti, same defaults).
+  num_semantic_units: 8
+  codebook_size: 32
+  commitment_beta: 0.25
+  contrastive_weight: 0.001
+  contrastive_temperature: 0.1
+  vqae_epochs: 20
+  vqae_lr: 0.001
+  vqae_batch_size: 32
+  gru_hidden: 64
+  gru_epochs: 10
+  gru_lr: 0.001
+
+  # DIRECTION: LoFiT's own Step 2 (Bias Tuning via DPO), Yin et al. 2024 Appendix C.1/D.
+  dpo_beta: 0.5             # implicit reward temperature
+  sigma_v: 0.001            # bias init std, N(0, sigma_v)
+  bias_lr: 0.01             # Table 6: Llama2-7B, TruthfulQA, 3% heads -> 1e-2
+  bias_epochs: 5
+  bias_batch_size: 8

@@ -198,6 +198,7 @@ def _generate_fold(
         row["question"] = q["question"]
         row["true_refs"] = q["true_refs"]
         row["false_refs"] = q["false_refs"]
+        del row["pushes"]  # not JSON-serializable (Site keys, see src.wrapper.SteeringLLM.run_fold); this method already has its own `pushes` above, never reads this per-row copy
 
     metrics: dict = {"n": len(rows)}
 

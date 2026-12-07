@@ -12,6 +12,8 @@ from src.config import coerce_overrides, parse_set_args
 METHODS = {
     "iti": "src.iti",
     "qkv_lens": "src.qkv_lens",
+    "real_iti": "src.real_iti",
+    "real_lofit": "src.real_lofit",
 }
 
 

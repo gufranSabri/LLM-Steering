@@ -1,9 +1,14 @@
 #!/bin/bash
-# ITI baseline (this repo's own port), REAL_ICLR (vendored, their own ITI + REAL), then qkv_lens
-# with per-instance DIRECTION (proposal 3e) and its dc x lc sweep -- all one submission, each
-# run analyzed with the same whole-method diagnostics (scripts/adhoc/analyze_single_run.py /
-# analyze_perinstance_sweep.py) so every method in this investigation is checked the same way.
-# See scripts/iti.sh, scripts/real.sh, scripts/qkv_lens.sh, src/iti/run.py, src/qkv_lens/run.py.
+# ITI baseline (this repo's own port), real_iti/real_lofit (REAL's VQ-AE+AUC
+# LOCATE reproduced from docs/real.pdf, paired with ITI's mass-mean DIRECTION
+# or LoFiT's own DPO bias tuning respectively), then qkv_lens with
+# per-instance DIRECTION (proposal 3e) and its dc x lc sweep -- all one
+# submission, each run analyzed with the same whole-method diagnostics
+# (scripts/adhoc/analyze_single_run.py / analyze_perinstance_sweep.py) so
+# every method in this investigation is checked the same way.
+# See scripts/iti.sh, scripts/real_iti.sh, scripts/real_lofit.sh,
+# scripts/qkv_lens.sh, src/iti/run.py, src/real_iti/run.py,
+# src/real_lofit/run.py, src/qkv_lens/run.py.
 # Superseded sweep history (mass_mean, 3c, q_proj/both, num_heads/alpha sweeps) is in legacy/main.slurm.history.
 #SBATCH --job-name=iti_qkv_lens
 #SBATCH --output=slurm/%x.%j.out
@@ -30,6 +35,7 @@ export HF_HUB_DISABLE_XET=1
 export TF_CPP_MIN_LOG_LEVEL=3
 export HF_HOME=/home/ahmedubc/scratch/hf_cache
 export PYTHONPATH="$PWD:${PYTHONPATH:-}"
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 
 bash scripts/install.sh --ollama #--bleurt
 
@@ -48,6 +54,9 @@ export DATASET_CONFIG=configs/datasets/truthfulqa/qwen2.5_7b_instruct.yaml
 # ITI baseline (this repo's own port) + the same whole-method diagnostics every other run here gets.
 # bash scripts/iti.sh iti_qwen_instruct
 
+bash scripts/real_iti.sh real_iti_qwen_instruct
+bash scripts/real_lofit.sh real_lofit_qwen_instruct
+
 # for DC in 1 2 3 4; do
 #   for LC in 1 2 3 4; do
 #     bash scripts/qkv_lens.sh "qkv_lens_qwen_instruct_perinstance_dc${DC}_lc${LC}" \
@@ -56,16 +65,16 @@ export DATASET_CONFIG=configs/datasets/truthfulqa/qwen2.5_7b_instruct.yaml
 # done
 
 
-DC_BEST=2
-LC_BEST=1
-for TOKEN_POOL in max mean; do
-  for EXAMPLE_POOL in max mean; do
-    if [[ "$TOKEN_POOL" == mean && "$EXAMPLE_POOL" == mean ]]; then continue; fi
-    bash scripts/qkv_lens.sh "qkv_lens_qwen_instruct_perinstance_dc${DC_BEST}_lc${LC_BEST}_tp${TOKEN_POOL}_ep${EXAMPLE_POOL}" \
-      --set qkv_lens.direction_n_clusters="$DC_BEST" --set qkv_lens.locate_n_clusters="$LC_BEST" \
-      --set qkv_lens.locate_token_pool="$TOKEN_POOL" --set qkv_lens.locate_example_pool="$EXAMPLE_POOL"
-  done
-done
+# DC_BEST=2
+# LC_BEST=1
+# for TOKEN_POOL in max mean; do
+#   for EXAMPLE_POOL in max mean; do
+#     if [[ "$TOKEN_POOL" == mean && "$EXAMPLE_POOL" == mean ]]; then continue; fi
+#     bash scripts/qkv_lens.sh "qkv_lens_qwen_instruct_perinstance_dc${DC_BEST}_lc${LC_BEST}_tp${TOKEN_POOL}_ep${EXAMPLE_POOL}" \
+#       --set qkv_lens.direction_n_clusters="$DC_BEST" --set qkv_lens.locate_n_clusters="$LC_BEST" \
+#       --set qkv_lens.locate_token_pool="$TOKEN_POOL" --set qkv_lens.locate_example_pool="$EXAMPLE_POOL"
+#   done
+# done
 
 
 # DC_BEST=2
