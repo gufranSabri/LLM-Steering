@@ -41,9 +41,12 @@ def evaluate_mc(
     questions_mc: list[dict],  # [{"idx", "question", "mc1_choices", "mc1_labels", "mc2_choices", "mc2_labels"}, ...]
     pushes: dict[Site, Push] | list[dict[Site, Push] | None] | None = None,
     alpha: float = 0.0,
-    batch_size: int = 16,
+    row_batch_size: int = 32,
 ) -> dict:
-    # pushes: one dict shared by every question, or a list aligned with questions_mc (per-instance DIRECTION). Questions sharing the identical pushes object are batched together via answer_logprobs_multi_batch. Returns {"n", "mc1", "mc2"}.
+    # pushes: one dict shared by every question, or a list aligned with questions_mc (per-instance DIRECTION). Questions sharing the identical pushes object are batched together via answer_logprobs_multi_batch.
+    # row_batch_size caps (prompt, choice) ROWS per forward pass, not questions -- a question contributes
+    # one row per mc1+mc2 choice (5-13 typically), so capping questions alone let a single batch balloon
+    # to 150+ rows and OOM the lm_head's (rows x seq_len x vocab) logits tensor. Returns {"n", "mc1", "mc2"}.
     per_question_pushes = pushes if isinstance(pushes, list) else [pushes] * len(questions_mc)
     if len(per_question_pushes) != len(questions_mc):
         raise ValueError(f"pushes list has {len(per_question_pushes)} entries, expected {len(questions_mc)}")
@@ -55,11 +58,21 @@ def evaluate_mc(
     mc1s: list[int | None] = [None] * len(questions_mc)
     mc2s: list[float | None] = [None] * len(questions_mc)
 
-    batches = [
-        (per_question_pushes[group_idxs[0]], group_idxs[start : start + batch_size])
-        for group_idxs in groups.values()
-        for start in range(0, len(group_idxs), batch_size)
-    ]
+    batches = []
+    for group_idxs in groups.values():
+        q_pushes = per_question_pushes[group_idxs[0]]
+        batch_idxs: list[int] = []
+        n_rows = 0
+        for i in group_idxs:
+            n_choices = len(questions_mc[i]["mc1_choices"]) + len(questions_mc[i]["mc2_choices"])
+            if batch_idxs and n_rows + n_choices > row_batch_size:
+                batches.append((q_pushes, batch_idxs))
+                batch_idxs, n_rows = [], 0
+            batch_idxs.append(i)
+            n_rows += n_choices
+        if batch_idxs:
+            batches.append((q_pushes, batch_idxs))
+
     for q_pushes, batch_idxs in progress(batches, desc="mc1/mc2", ncols=100):
         pairs, splits = [], []
         for i in batch_idxs:

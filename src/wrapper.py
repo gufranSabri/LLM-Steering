@@ -214,14 +214,16 @@ class SteeringLLM:
             out = self.model(batch_ids, attention_mask=attention_mask, use_cache=False)
         finally:
             self._remove_hooks(handles)
-        log_probs_all = torch.log_softmax(out.logits, dim=-1)  # (B, max_len, vocab)
 
+        # Only softmax the positions we actually read -- log_softmax over the full
+        # (B, max_len, vocab) tensor OOMs when max_len is large, even though each row
+        # only needs its own answer-length slice.
         results = []
         for i, (prompt_len, ids) in enumerate(zip(prompt_lens, full_id_lists)):
             n_answer = ids.shape[-1] - prompt_len
-            pred_positions = torch.arange(prompt_len - 1, prompt_len - 1 + n_answer)
+            row_logits = out.logits[i, prompt_len - 1 : prompt_len - 1 + n_answer]
             target_ids = batch_ids[i, prompt_len : prompt_len + n_answer]
-            token_log_probs = log_probs_all[i, pred_positions, target_ids]
+            token_log_probs = torch.log_softmax(row_logits, dim=-1).gather(-1, target_ids.unsqueeze(-1)).squeeze(-1)
             results.append(float(token_log_probs.sum().item()))
         return results
 

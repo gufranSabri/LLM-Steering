@@ -47,7 +47,6 @@ export DATASET_CONFIG=configs/datasets/truthfulqa/qwen2.5_7b_instruct.yaml
 
 # ITI baseline (this repo's own port) + the same whole-method diagnostics every other run here gets.
 # bash scripts/iti.sh iti_qwen_instruct
-# python3 scripts/adhoc/analyze_single_run.py --run-name iti_qwen_instruct
 
 # for DC in 1 2 3 4; do
 #   for LC in 1 2 3 4; do
@@ -55,8 +54,6 @@ export DATASET_CONFIG=configs/datasets/truthfulqa/qwen2.5_7b_instruct.yaml
 #       --set qkv_lens.direction_n_clusters="$DC" --set qkv_lens.locate_n_clusters="$LC"
 #   done
 # done
-
-# python3 scripts/adhoc/analyze_perinstance_sweep.py
 
 
 DC_BEST=2
