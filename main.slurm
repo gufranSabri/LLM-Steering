@@ -16,7 +16,7 @@
 #SBATCH --gpus-per-node=l40s:1
 #SBATCH --cpus-per-task=24
 #SBATCH --mem=24G
-#SBATCH --time=1-00:00:00
+#SBATCH --time=12:00:00
 
 set -uo pipefail
 
@@ -46,57 +46,31 @@ fi
 export DATASET_CONFIG=configs/datasets/truthfulqa/qwen2.5_7b_instruct.yaml
 
 # ITI baseline (this repo's own port) + the same whole-method diagnostics every other run here gets.
-bash scripts/iti.sh iti_qwen_instruct
-python3 scripts/adhoc/analyze_single_run.py --run-name iti_qwen_instruct
+# bash scripts/iti.sh iti_qwen_instruct
+# python3 scripts/adhoc/analyze_single_run.py --run-name iti_qwen_instruct
 
-# REAL_ICLR, vendored as-is (MIT) under REAL_ICLR/ -- see scripts/real.sh's own header comment
-# for what's faithfully reproduced (their head-selection/steering code, unmodified) vs. patched
-# (one unsteered-baseline call their own validate_2fold.py never makes) vs. substituted (their
-# dead GPT-judge code, replaced with this repo's own judge so True/Info/hallucination is
-# comparable across every run in this investigation). Runs their own --method REAL (the paper's
-# contribution) and --method iti (their own ITI implementation, a second ITI data point
-# independent of this repo's src/iti/ port) for cross-checking.
-bash scripts/real.sh real_qwen_instruct_baseline --method REAL
-bash scripts/real.sh real_qwen_instruct_iti_crosscheck --method iti
-
-# qkv_lens, per-instance DIRECTION (proposal 3e), o_proj, alpha=15 -- see docs/qkv_lens_for_direction.md section 3e.
-bash scripts/qkv_lens.sh qkv_lens_qwen_instruct_perinstance_oproj_a15
-python3 scripts/adhoc/analyze_single_run.py --run-name qkv_lens_qwen_instruct_perinstance_oproj_a15
-
-# --- Sweep, 3 sequential steps -- run one step, read runs/*/metrics.json, fill in the next step's
-# _BEST value(s), uncomment it, resubmit. See docs/qkv_lens_for_direction.md section 3e and
-# docs/locate_overlap_analysis.md.
-
-# Step 1: direction_n_clusters x locate_n_clusters, full nested grid, 1-4 each (16 runs; dc=2/lc=1 is the
-# baseline run above). alpha/num_heads/pools stay at their defaults throughout this step.
-for DC in 1 2 3 4; do
-  for LC in 1 2 3 4; do
-    bash scripts/qkv_lens.sh "qkv_lens_qwen_instruct_perinstance_dc${DC}_lc${LC}" \
-      --set qkv_lens.direction_n_clusters="$DC" --set qkv_lens.locate_n_clusters="$LC"
-  done
-done
-
-# Sweep-wide diagnostics (inertness, flip symmetry, fold-sign agreement, True/Info/length
-# split, LOCATE cluster overlap, dead-site layer distribution) across every qkv_lens dc x lc
-# run completed so far, written to analysis/perinstance_sweep/.
-python3 scripts/adhoc/analyze_perinstance_sweep.py
-
-# Step 2: locate_token_pool x locate_example_pool, full nested grid, at the best direction_n_clusters /
-# locate_n_clusters from Step 1 (mean/mean is that same config, already covered by Step 1 -- no rerun).
-# Fill in DC_BEST / LC_BEST, uncomment, resubmit.
-# DC_BEST=2
-# LC_BEST=1
-# for TOKEN_POOL in mean max; do
-#   for EXAMPLE_POOL in mean max; do
-#     if [[ "$TOKEN_POOL" == mean && "$EXAMPLE_POOL" == mean ]]; then continue; fi
-#     bash scripts/qkv_lens.sh "qkv_lens_qwen_instruct_perinstance_dc${DC_BEST}_lc${LC_BEST}_tp${TOKEN_POOL}_ep${EXAMPLE_POOL}" \
-#       --set qkv_lens.direction_n_clusters="$DC_BEST" --set qkv_lens.locate_n_clusters="$LC_BEST" \
-#       --set qkv_lens.locate_token_pool="$TOKEN_POOL" --set qkv_lens.locate_example_pool="$EXAMPLE_POOL"
+# for DC in 1 2 3 4; do
+#   for LC in 1 2 3 4; do
+#     bash scripts/qkv_lens.sh "qkv_lens_qwen_instruct_perinstance_dc${DC}_lc${LC}" \
+#       --set qkv_lens.direction_n_clusters="$DC" --set qkv_lens.locate_n_clusters="$LC"
 #   done
 # done
 
-# Step 3: alpha x num_heads, at the best direction_n_clusters / locate_n_clusters / pools from Steps 1-2.
-# Fill in DC_BEST / LC_BEST / TOKEN_POOL_BEST / EXAMPLE_POOL_BEST, uncomment, resubmit.
+# python3 scripts/adhoc/analyze_perinstance_sweep.py
+
+
+DC_BEST=2
+LC_BEST=1
+for TOKEN_POOL in max mean; do
+  for EXAMPLE_POOL in max mean; do
+    if [[ "$TOKEN_POOL" == mean && "$EXAMPLE_POOL" == mean ]]; then continue; fi
+    bash scripts/qkv_lens.sh "qkv_lens_qwen_instruct_perinstance_dc${DC_BEST}_lc${LC_BEST}_tp${TOKEN_POOL}_ep${EXAMPLE_POOL}" \
+      --set qkv_lens.direction_n_clusters="$DC_BEST" --set qkv_lens.locate_n_clusters="$LC_BEST" \
+      --set qkv_lens.locate_token_pool="$TOKEN_POOL" --set qkv_lens.locate_example_pool="$EXAMPLE_POOL"
+  done
+done
+
+
 # DC_BEST=2
 # LC_BEST=1
 # TOKEN_POOL_BEST=mean

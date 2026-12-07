@@ -185,65 +185,87 @@ class SteeringLLM:
             self._remove_hooks(handles)
 
     @torch.no_grad()
-    def answer_logprobs_batch(self, prompt: str, answers: list[str]) -> list[float]:
-        # Same semantics as calling answer_logprob(prompt, a) for each a in
-        # answers, but the (primer-sized) prompt is prefilled ONCE and that
-        # KV cache is branched (via copy.deepcopy -- see
-        # _score_answer_from_cache's note on in-place mutation) per answer,
-        # instead of re-running the whole prompt through the model for each
-        # one. MC1/MC2 scoring calls this with every choice for a question
-        # (5-13 choices) -- without sharing the prefill this silently
-        # re-ran the full prompt that many times per question.
-        prompt_ids = self.tokenizer(prompt, return_tensors="pt").input_ids.to(self.device)
-        prompt_len = prompt_ids.shape[-1]
-        out = self.model(prompt_ids, use_cache=True)
-        shared_past, shared_logits = out.past_key_values, out.logits[:, -1]
+    def answer_logprobs_multi_batch(
+        self, prompt_answer_pairs: list[tuple[str, str]], pushes: dict[Site, Push] | None = None, alpha: float = 0.0,
+    ) -> list[float]:
+        # Generalizes answer_logprobs_batch to rows with different prompts -- one no-KV-cache forward pass over every (prompt, answer) pair, right-padded. Lets evaluate_mc batch across questions too (one push dict per call).
+        pad_id = self.tokenizer.pad_token_id
+        prompt_lens, full_id_lists = [], []
+        for prompt, answer in prompt_answer_pairs:
+            prompt_len = self.tokenizer(prompt, return_tensors="pt").input_ids.shape[-1]
+            full_ids = self.tokenizer(prompt + answer, return_tensors="pt").input_ids[0]
+            if full_ids.shape[-1] - prompt_len <= 0:
+                raise ValueError(f"answer {answer!r} tokenized to 0 new tokens after prompt {prompt!r}")
+            prompt_lens.append(prompt_len)
+            full_id_lists.append(full_ids)
 
-        log_probs = []
-        for answer in answers:
-            full_ids = self.tokenizer(prompt + answer, return_tensors="pt").input_ids.to(self.device)
-            n_answer = full_ids.shape[-1] - prompt_len
-            if n_answer <= 0:
-                raise ValueError(f"answer {answer!r} tokenized to 0 new tokens after prompt")
-            answer_ids = full_ids[:, -n_answer:]
-            log_probs.append(
-                self._score_answer_from_cache(copy.deepcopy(shared_past), shared_logits, answer_ids)
-            )
-        return log_probs
+        max_len = max(ids.shape[-1] for ids in full_id_lists)
+        batch_ids = torch.full((len(full_id_lists), max_len), pad_id, dtype=full_id_lists[0].dtype)
+        attention_mask = torch.zeros((len(full_id_lists), max_len), dtype=torch.long)
+        for i, ids in enumerate(full_id_lists):
+            batch_ids[i, : ids.shape[-1]] = ids
+            attention_mask[i, : ids.shape[-1]] = 1
+        batch_ids, attention_mask = batch_ids.to(self.device), attention_mask.to(self.device)
+
+        # from_position: per-row prompt_len - 1, matching answer_logprob's "pushed from the prompt's last token through the answer" convention.
+        from_position = torch.tensor([p - 1 for p in prompt_lens], dtype=torch.long)
+        handles = self._register_pushes(pushes, alpha, from_position=from_position) if pushes else []
+        try:
+            out = self.model(batch_ids, attention_mask=attention_mask, use_cache=False)
+        finally:
+            self._remove_hooks(handles)
+        log_probs_all = torch.log_softmax(out.logits, dim=-1)  # (B, max_len, vocab)
+
+        results = []
+        for i, (prompt_len, ids) in enumerate(zip(prompt_lens, full_id_lists)):
+            n_answer = ids.shape[-1] - prompt_len
+            pred_positions = torch.arange(prompt_len - 1, prompt_len - 1 + n_answer)
+            target_ids = batch_ids[i, prompt_len : prompt_len + n_answer]
+            token_log_probs = log_probs_all[i, pred_positions, target_ids]
+            results.append(float(token_log_probs.sum().item()))
+        return results
+
+    @torch.no_grad()
+    def answer_logprobs_batch(
+        self, prompt: str, answers: list[str], pushes: dict[Site, Push] | None = None, alpha: float = 0.0,
+    ) -> list[float]:
+        # Same prompt for every answer -- MC1/MC2 scores 5-13 choices per question with this.
+        return self.answer_logprobs_multi_batch([(prompt, answer) for answer in answers], pushes, alpha)
 
     @torch.no_grad()
     def answer_logprobs_batch_steered(
         self, prompt: str, answers: list[str], pushes: dict[Site, Push], alpha: float
     ) -> list[float]:
-        handles = self._register_pushes(pushes, alpha) if pushes else []
-        try:
-            return self.answer_logprobs_batch(prompt, answers)
-        finally:
-            self._remove_hooks(handles)
+        return self.answer_logprobs_batch(prompt, answers, pushes, alpha)
 
     # -- steering (generic; no method-specific code below this line) ------
 
     @staticmethod
     def _apply_group(
-        tensor: torch.Tensor, site_pushes: list[tuple[Site, Push]], alpha: float, all_positions: bool = False
+        tensor: torch.Tensor, site_pushes: list[tuple[Site, Push]], alpha: float,
+        all_positions: bool = False, from_position: int | torch.Tensor | None = None,
     ) -> torch.Tensor:
-        # Adds every site's push into its own slice of the last position
-        # (the newest token: the prefill's last prompt token, or the token
-        # just generated at each decode step under KV caching) -- or, with
-        # all_positions=True, into every position at once, for a single
-        # batched forward pass over a whole sequence with no KV cache (see
-        # answer_logprob_steered_batched / evaluate_capability, which steer
-        # an entire passage in one pass instead of token-by-token).
+        # Pushes into: the last position (default), every position (all_positions=True), or from from_position onward (one int, or a per-row tensor for batched rows with different prompt lengths).
         out = tensor.clone()
+        if isinstance(from_position, torch.Tensor):
+            positions = torch.arange(out.shape[1], device=out.device).unsqueeze(0)  # (1, seq)
+            position_mask = positions >= from_position.to(out.device).unsqueeze(1)  # (B, seq)
         for site, push in site_pushes:
             vec = push.vector.to(dtype=out.dtype, device=out.device) * alpha
             if all_positions:
                 out[:, :, site.slice_] += vec
+            elif isinstance(from_position, torch.Tensor):
+                out[:, :, site.slice_] += position_mask.unsqueeze(-1) * vec
+            elif from_position is not None:
+                out[:, from_position:, site.slice_] += vec
             else:
                 out[:, -1, site.slice_] += vec
         return out
 
-    def _register_pushes(self, pushes: dict[Site, Push], alpha: float, all_positions: bool = False) -> list:
+    def _register_pushes(
+        self, pushes: dict[Site, Push], alpha: float,
+        all_positions: bool = False, from_position: int | torch.Tensor | None = None,
+    ) -> list:
         # One real hook per (layer, module, hook_point) actually used; sites
         # sharing a hook point are applied inside that one hook's closure,
         # same reasoning as ITI's layer-keyed intervention dict (see
@@ -258,11 +280,11 @@ class SteeringLLM:
 
             if hook_point == "input":
                 def pre_hook(_module, inputs, site_pushes=site_pushes):
-                    return (self._apply_group(inputs[0], site_pushes, alpha, all_positions), *inputs[1:])
+                    return (self._apply_group(inputs[0], site_pushes, alpha, all_positions, from_position), *inputs[1:])
                 handles.append(target.register_forward_pre_hook(pre_hook))
             else:
                 def fwd_hook(_module, _inputs, output, site_pushes=site_pushes):
-                    return self._apply_group(output, site_pushes, alpha, all_positions)
+                    return self._apply_group(output, site_pushes, alpha, all_positions, from_position)
                 handles.append(target.register_forward_hook(fwd_hook))
 
         return handles

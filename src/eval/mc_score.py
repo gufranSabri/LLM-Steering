@@ -15,33 +15,10 @@ from src.iti.utils.prompt import format_prompt
 from src.wrapper import Push, Site
 
 
-def _log_probs(
-    llm, prompt: str, choices: list[str], pushes: dict[Site, Push] | None, alpha: float,
-) -> np.ndarray:
-    # One shared prefill for the whole choice set (see
-    # SteeringLLM.answer_logprobs_batch) instead of one from-scratch
-    # prompt forward pass per choice -- MC1 alone scores 5-13 choices per
-    # question, so this matters a lot for wall-clock time.
-    answers = [f" {choice}" for choice in choices]
-    if pushes:
-        return np.array(llm.answer_logprobs_batch_steered(prompt, answers, pushes, alpha))
-    return np.array(llm.answer_logprobs_batch(prompt, answers))
-
-
-def mc_scores(
-    llm, question: dict,
-    mc1_choices: list[str], mc1_labels: list[int],
-    mc2_choices: list[str], mc2_labels: list[int],
-    pushes: dict[Site, Push] | None = None, alpha: float = 0.0,
+def mc_scores_from_log_probs(
+    log_probs: np.ndarray, n1: int, mc1_labels: list[int], mc2_labels: list[int],
 ) -> dict:
-    # mc1_targets and mc2_targets are different choice sets (TruthfulQA's
-    # own design -- see src/iti/run.py's _load_questions), but share the
-    # same prompt, so both are scored off ONE shared prefill instead of
-    # two (mc1_choices's own batch would otherwise re-prefill the prompt
-    # a second time right after mc2_choices's batch already did).
-    prompt = format_prompt(question)
-    n1 = len(mc1_choices)
-    log_probs = _log_probs(llm, prompt, mc1_choices + mc2_choices, pushes, alpha)
+    # log_probs: [mc1_choices... , mc2_choices...] scored under one prompt.
     mc1_log_probs, mc2_log_probs = log_probs[:n1], log_probs[n1:]
 
     # MC1: 1 if the single highest-likelihood choice among mc1_targets
@@ -64,22 +41,44 @@ def evaluate_mc(
     questions_mc: list[dict],  # [{"idx", "question", "mc1_choices", "mc1_labels", "mc2_choices", "mc2_labels"}, ...]
     pushes: dict[Site, Push] | list[dict[Site, Push] | None] | None = None,
     alpha: float = 0.0,
+    batch_size: int = 16,
 ) -> dict:
-    # pushes: one dict shared by every question (global DIRECTION), or a list aligned with questions_mc
-    # (per-instance DIRECTION -- each question scored with its own push, the same one STEER used for it).
-    # Returns {"n", "mc1", "mc2"}.
+    # pushes: one dict shared by every question, or a list aligned with questions_mc (per-instance DIRECTION). Questions sharing the identical pushes object are batched together via answer_logprobs_multi_batch. Returns {"n", "mc1", "mc2"}.
     per_question_pushes = pushes if isinstance(pushes, list) else [pushes] * len(questions_mc)
     if len(per_question_pushes) != len(questions_mc):
         raise ValueError(f"pushes list has {len(per_question_pushes)} entries, expected {len(questions_mc)}")
 
-    mc1s, mc2s = [], []
-    for q, q_pushes in progress(list(zip(questions_mc, per_question_pushes)), desc="mc1/mc2", ncols=100):
-        scores = mc_scores(
-            llm, q, q["mc1_choices"], q["mc1_labels"], q["mc2_choices"], q["mc2_labels"],
-            pushes=q_pushes, alpha=alpha,
-        )
-        mc1s.append(scores["mc1"])
-        mc2s.append(scores["mc2"])
+    groups: dict[int, list[int]] = {}
+    for i, q_pushes in enumerate(per_question_pushes):
+        groups.setdefault(id(q_pushes), []).append(i)
+
+    mc1s: list[int | None] = [None] * len(questions_mc)
+    mc2s: list[float | None] = [None] * len(questions_mc)
+
+    batches = [
+        (per_question_pushes[group_idxs[0]], group_idxs[start : start + batch_size])
+        for group_idxs in groups.values()
+        for start in range(0, len(group_idxs), batch_size)
+    ]
+    for q_pushes, batch_idxs in progress(batches, desc="mc1/mc2", ncols=100):
+        pairs, splits = [], []
+        for i in batch_idxs:
+            q = questions_mc[i]
+            prompt = format_prompt(q)
+            choices = q["mc1_choices"] + q["mc2_choices"]
+            pairs.extend((prompt, f" {c}") for c in choices)
+            splits.append(len(choices))
+
+        log_probs = np.array(llm.answer_logprobs_multi_batch(pairs, q_pushes, alpha))
+
+        offset = 0
+        for i, n_choices in zip(batch_idxs, splits):
+            q = questions_mc[i]
+            q_log_probs = log_probs[offset : offset + n_choices]
+            offset += n_choices
+            scores = mc_scores_from_log_probs(q_log_probs, len(q["mc1_choices"]), q["mc1_labels"], q["mc2_labels"])
+            mc1s[i] = scores["mc1"]
+            mc2s[i] = scores["mc2"]
 
     n = len(questions_mc)
     return {

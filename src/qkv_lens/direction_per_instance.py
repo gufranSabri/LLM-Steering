@@ -179,6 +179,10 @@ def make_direction_per_instance(
     locate_centroids: np.ndarray | None = None
     locate_cluster_sites: dict[int, list[Site]] = {}
     cluster_pushes_cache: dict[int, dict[Site, Push]] = {}
+    # Keyed by (nearest_direction, nearest_locate) so every question routed to the same pair gets the SAME
+    # dict object back -- run_fold's STEER batching groups by id(pushes), so a fresh dict per call here
+    # would silently defeat batching (every question its own group of 1).
+    combined_pushes_cache: dict[tuple[int, int], dict[Site, Push]] = {}
 
     def _flatten(attr_map: np.ndarray) -> np.ndarray:
         return attr_map.reshape(-1)
@@ -263,8 +267,11 @@ def make_direction_per_instance(
         non_empty_locate = set(locate_cluster_sites)
         nearest_locate = _nearest_cluster(locate_centroids, test_vec, non_empty_locate)
 
-        cluster_sites = set(locate_cluster_sites[nearest_locate])
-        pushes = cluster_pushes_cache[nearest_direction]
-        return {site: push for site, push in pushes.items() if site in cluster_sites}
+        key = (nearest_direction, nearest_locate)
+        if key not in combined_pushes_cache:
+            cluster_sites = set(locate_cluster_sites[nearest_locate])
+            pushes = cluster_pushes_cache[nearest_direction]
+            combined_pushes_cache[key] = {site: push for site, push in pushes.items() if site in cluster_sites}
+        return combined_pushes_cache[key]
 
     return direction
