@@ -1,8 +1,7 @@
 # Thorough post-hoc investigation of qkv_lens's per-instance DIRECTION (proposal 3e) sweep (Step 1:
 # direction_n_clusters x locate_n_clusters), to decide whether the method is worth pursuing further.
 # Reads only completed runs/qkv_lens_qwen_instruct_perinstance_*/ directories -- no GPU, no model,
-# no re-running of anything. Writes JSON + PNG figures to an output directory for src/report.py's
-# consumption (or standalone reading).
+# no re-running of anything. Writes JSON + PNG figures to an output directory.
 #
 # Usage: python3 scripts/adhoc/analyze_perinstance_sweep.py [--runs-root runs] [--out-dir analysis/perinstance_sweep]
 

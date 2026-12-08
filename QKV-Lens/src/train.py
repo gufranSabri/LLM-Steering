@@ -179,12 +179,11 @@ def train(
 
     if fold_split_path is not None:
         # Fold-aware training (the steer-side leakage fix): train+val come
-        # ONLY from this fold's questions; this checkpoint is meant to
-        # steer the OTHER fold, so there's no held-out slice to carve out
-        # of THIS fold -- see make_fold_split's docstring.
+        # ONLY from this fold's questions minus the split file's optional
+        # heldout list, which becomes heldout_idx -- see make_fold_split.
         logger.info(
             "fold-split training: fold %d of %s (this detector trains ONLY on "
-            "this fold's questions; it steers the OTHER fold)",
+            "this fold's non-heldout questions; it steers the OTHER fold)",
             fold, fold_split_path,
         )
         train_idx, val_idx, heldout_idx = make_fold_split(

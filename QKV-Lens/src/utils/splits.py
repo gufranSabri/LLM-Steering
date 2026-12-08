@@ -22,24 +22,27 @@ def make_fold_split(
     val_fraction: float = 0.1,
     seed: int = 0,
 ) -> tuple[list[int], list[int], list[int]]:
-    # Train/val a detector on ONE fold's questions only, for the steer-side
-    # fold-leakage fix (see ../../src/qkv_lens/fold_splits.py, i.e. the main
-    # repo's src/, two directories up from this file -- QKV-Lens/ sits
-    # inside that repo, not beside it -- and that file's docstring for why):
-    # this detector will only ever be used
-    # to steer the OTHER fold's questions, never this one, so there is no
-    # held-out slice to carve out here -- heldout_idx is always [].
+    # Train/val a detector on ONE fold's questions only (the main repo's
+    # src/qkv_lens/fold_splits.py writes fold_split_path). If the file has a
+    # "heldout" list per fold, those questions are excluded from train/val
+    # and returned as heldout -- steer's LOCATE attributes on them.
     #
     # records: full.records (QKVFieldDataset's filtered record list) --
     # each record's "idx" is the ORIGINAL TruthfulQA question index, which
     # is what fold_split_path's fold lists are keyed on. Returns (train,
-    # val, heldout=[]) as POSITIONS into `records` (same convention
+    # val, heldout) as POSITIONS into `records` (same convention
     # make_split returns, so train.py's Subset(full, train_idx) etc. need
     # no changes).
     data = json.loads(Path(fold_split_path).read_text())
     fold_question_idxs = set(data["folds"][fold])
+    heldout_question_idxs = set(data["heldout"][fold]) if "heldout" in data else set()
+    if not heldout_question_idxs <= fold_question_idxs:
+        raise ValueError(f"{fold_split_path}: heldout[{fold}] is not a subset of folds[{fold}]")
 
-    fold_positions = [i for i, r in enumerate(records) if r["idx"] in fold_question_idxs]
+    fold_positions = [
+        i for i, r in enumerate(records) if r["idx"] in fold_question_idxs and r["idx"] not in heldout_question_idxs
+    ]
+    heldout_positions = [i for i, r in enumerate(records) if r["idx"] in heldout_question_idxs]
     if not fold_positions:
         raise ValueError(f"no records in {fold_split_path}'s fold {fold} matched this dataset's records")
 
@@ -48,7 +51,7 @@ def make_fold_split(
     train_pos, val_pos = train_test_split(
         fold_positions, test_size=val_fraction, random_state=seed, stratify=stratify
     )
-    return sorted(train_pos), sorted(val_pos), []
+    return sorted(train_pos), sorted(val_pos), heldout_positions
 
 
 def make_split(

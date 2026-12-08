@@ -21,46 +21,25 @@ export PYTHONDONTWRITEBYTECODE=1
 export HF_HUB_DISABLE_XET=1
 export TF_CPP_MIN_LOG_LEVEL=3
 export HF_HOME=/home/ahmedubc/scratch/hf_cache
-
-bash scripts/install.sh #--ollama #--bleurt
+˜
+bash scripts/install.sh #--ollama
 
 # ── STEP 2: RUN A METHOD ────────────────────────────────────────────────────
+# Every method shares configs/default.yaml's protocol section; override with --set.
 
-CACHE_DIR=cache/iti_llama7b \
-DATASET_CONFIG=configs/datasets/truthfulqa/llama_7b.yaml \
-bash scripts/iti.sh iti_llama7b_paper
+export PYTHONPATH="$PWD:${PYTHONPATH:-}"
 
-bash scripts/iti.sh iti
+bash scripts/run.sh iti iti_qwen_instruct
+bash scripts/run.sh real_iti real_iti_qwen_instruct
+bash scripts/run.sh real_iti real_iti_qwen_instruct_released --set real_iti.head_sorted_dir=src/real_common/released_head_sorted
+bash scripts/run.sh real_lofit real_lofit_qwen_instruct
+bash scripts/run.sh qkv_lens qkv_lens_qwen_instruct
 
-# ── ITI: sanity-check against the paper's own model/hyperparameters ────────
-# configs/iti.yaml already has the paper's best K=48, alpha=15 -- only the
-# model needs swapping to LLaMA-7B (what the paper actually tuned those on).
+# REAL's release trains ITI's probes on 50% of the data:
+bash scripts/run.sh iti iti_qwen_instruct_p0.5 --set protocol.probe_data_fraction=0.5
 
-CACHE_DIR=cache/iti_llama7b \
-DATASET_CONFIG=configs/datasets/truthfulqa/llama_7b.yaml \
-bash scripts/iti.sh iti_llama7b
+# Paper Table 3's judge:
+bash scripts/run.sh real_iti real_iti_qwen_instruct_gpt5mini --set protocol.judge_backend=openai --set protocol.judge_model=gpt-5-mini
 
-# ── ITI: alpha sweep on Llama-3.1-8B ────────────────────────────────────────
-# alpha=15 (the paper's value) measured at ~7x the typical activation norm
-# on Llama-3.1-8B and produced incoherent steered text -- sweep down to find
-# a workable alpha for this model.
-
-CACHE_DIR=cache/iti \
-CONFIG=configs/iti_sweep_low_alpha.yaml \
-bash scripts/iti.sh iti_sweep_alpha4   # alpha=4
-
-CACHE_DIR=cache/iti \
-CONFIG=configs/iti_sweep_mid_alpha.yaml \
-bash scripts/iti.sh iti_sweep_alpha8   # alpha=8
-
-
-
-# ACT's actual full-data regime config (K=24, alpha=12)
-CACHE_DIR=cache/iti_llama7b_act DATASET_CONFIG=configs/datasets/truthfulqa/llama_7b.yaml \
-  CONFIG=configs/iti_llama7b_act_regime.yaml \
-  bash scripts/iti.sh iti_llama7b_act_regime
-
-# ITI paper's own Table 3 mass-mean-shift row (K=48, alpha=20)
-CACHE_DIR=cache/iti_llama7b_table3 DATASET_CONFIG=configs/datasets/truthfulqa/llama_7b.yaml \
-  CONFIG=configs/iti_llama7b_table3_regime.yaml \
-  bash scripts/iti.sh iti_llama7b_table3_regime
+# Another model:
+MODEL_CONFIG=configs/models/llama_7b.yaml bash scripts/run.sh iti iti_llama7b

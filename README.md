@@ -1,26 +1,53 @@
 # steer
 
-## How to read a method
+Inference-time steering methods for TruthfulQA, all evaluated under one shared protocol so their numbers are directly comparable. The protocol is a faithful port of REAL's released evaluation ([liam0949/REAL_ICLR](https://github.com/liam0949/REAL_ICLR) `validate_2fold.py`), and the REAL methods themselves are faithful ports of REAL's and LoFiT's official code.
 
-Every steering method follows the same trail from config to code. Once you know this trail, you can read any method the same way regardless of what it actually does — the LOCATE/DIRECTION/STEER split and the file layout are identical across methods; only the logic inside `locate()`/`direction()` changes.
+## Running
 
-**1. Start at the config.** `configs/<method>.yaml` holds that method's own hyperparameters (e.g. how many sites to pick, the intervention strength, how many cross-validation folds). This is the method's dial set — read it first to know what's tunable before reading any code.
+```bash
+bash scripts/run.sh <method> <run_name> [--set section.key=value ...]
+bash scripts/run.sh iti iti_qwen_instruct
+bash scripts/run.sh real_iti real_iti_qwen_instruct --set protocol.seed=43
+MODEL_CONFIG=configs/models/llama_7b.yaml bash scripts/run.sh iti iti_llama7b
+python3 scripts/collect_results.py   # every runs/*/metrics.json -> runs/results.csv
+```
 
-**2. `main.py` is the router, not the logic.** `python3 main.py <method> ...` looks up `<method>` in `main.py`'s `METHODS` dict, which just points at a package under `src/`. It loads that package's `utils/config.py::load_config` (parses the YAML into the generic `Config` plus the method's own config dataclass), then calls that package's `run.py::run(cfg, method_cfg, run_name, cache_dir)`. `main.py` never contains anything specific to a method — if you're trying to understand what a method *does*, you've already left `main.py` behind.
+Methods: `iti`, `real_iti`, `real_lofit`, `qkv_lens`. A run is skipped if `runs/<run_name>/metrics.json` already exists. `main.slurm` runs all four.
 
-**3. `src/<method>/run.py` is the orchestration.** This is the method's entrypoint: it prepares whatever data the method needs (e.g. running the model once to collect activations, loading a dataset), builds one `src.wrapper.SteeringLLM` with that method's `locate`/`direction` functions bound in, and drives the overall loop (e.g. train/test splits, repeated folds, calling the shared evaluator). Read this file to see the *shape* of a run — how many times LOCATE/DIRECTION/STEER happen and on what data split — before diving into what each stage computes.
+## Configs
 
-**4. `src/<method>/locate.py` and `direction.py` are where the method's actual idea lives.** These are the two files that make one method different from another:
+- `configs/default.yaml` holds the model and the `protocol` section (folds, seed, token budget, `probe_data_fraction`, judge). It is shared by every method, which is what makes runs comparable.
+- `configs/<method>.yaml` holds only that method's own settings (head budget, alpha, ...).
+- `configs/models/<alias>.yaml` swaps the model.
+- `--set section.key=value` overrides anything, e.g. `--set protocol.probe_data_fraction=0.5` or `--set iti.alpha=20`.
 
-- `locate.py` decides **where** in the model to intervene. It exports a `make_locate(...)` factory that binds whatever data/parameters this run needs and returns a `locate(llm) -> list[Site]` function — a `Site` is a generic "this layer, this module, this hook point, this slice of the tensor" address, with no method-specific shape. Read `locate()` to learn **how the method finds candidate locations** (a probe, a saliency score, a fixed rule — whatever it is, it ends with the same `Site` objects).
-- `direction.py` decides **what vector to push**, given the sites LOCATE found. It exports `make_direction(...) -> direction(llm, sites) -> dict[Site, Push]`, one `Push` (a vector, already scaled) per site. Read `direction()` to learn **how the method decides the push's direction and magnitude** at each location.
+`probe_data_fraction` is the fraction of training data each method's head-selection model sees: ITI's probes (first fraction of rows, as REAL's release does with 0.5), REAL's VQ-AE + GRU scorer (REAL's own `data_p`), and qkv_lens's detector (a seeded subset of its training questions).
 
-Neither function touches the model's forward pass directly, registers a hook, or writes a generation loop — that's deliberate, see the next point.
+## The protocol (`src/protocol/`)
 
-**5. STEER is not in the method's folder — it's `src.wrapper.SteeringLLM`, shared by every method.** `SteeringLLM.run_fold(...)` is what actually calls `locate_fn(self)` then `direction_fn(self, sites)`, registers one hook per site (grouped by layer/module so sites sharing a hook point are applied together), adds `alpha * push` into the right slice of the live tensor during generation, and returns the generated rows. This part is identical for every method by construction — a method cannot have a different STEER, because STEER isn't something a method writes. If you want to know "how does the push actually get applied," read `src/wrapper.py`, not the method's own folder.
+Every method runs through `runner.run_method`, which does the same thing for every method:
 
-**6. `src/<method>/utils/` is supporting cast, not the method.** Prompt formatting, dataset loading, activation capture, the method's config dataclass — all the plumbing `locate.py`/`direction.py`/`run.py` lean on, kept out of the three files that actually define the method so those stay short and readable.
+1. Load TruthfulQA from the official CSV aligned to HF order (`data.py`) and make the 2-fold splits with REAL's seeded train/val split.
+2. Call the method's `prepare(ctx)` before the eval model is loaded: feature banks (`features.py`, fp16 last-token `o_proj` inputs), REAL rankings, detector training.
+3. Load the eval model in fp32 with `validate_2fold.py`'s determinism settings (`model.py`).
+4. Per fold: the unsteered baseline (cached in `cache/baselines/` and shared by every method), then the method's `build(ctx, fold, state, lm)`, which returns a `Steering`.
+5. MC1/MC2 and greedy generation exactly as REAL's `tqa_run_probs`/`tqa_run_answers` (`scoring.py`), with the steering hook from `intervene.py`: pyvene's ITI semantics (every position for MC scoring, generated tokens only during generation) or LoFiT's per-head bias (every position).
+6. Release the model, judge every answer (`judge.py`: REAL's Appendix A.3 Truth/Info prompt plus this repo's hallucination judge, content-addressed cache in `cache/judge/`), then write `metrics.json`, `report.md` and `fold_*_responses.jsonl`.
 
-### The one-sentence version
+## Reading a method
 
-`configs/<method>.yaml` sets the dials → `main.py` looks up the method and calls its `run.py` → `run.py` builds a `SteeringLLM` from that method's `locate.py`/`direction.py` → `SteeringLLM` (not the method) does the actual steering, the same way for every method.
+A method is a package `src/<method>/` with `config.py` (its settings dataclass) and `run.py` (its `prepare` and `build`). Only LOCATE (which heads) and DIRECTION (which vector) differ between methods.
+
+| Method | LOCATE | DIRECTION | Source |
+|---|---|---|---|
+| `iti` | per-head logistic probes ranked by validation accuracy (`iti/locate.py`) | mass-mean direction x tuning std, strength 1.0 (`iti/direction.py`) | REAL_ICLR `validate_2fold.py --method iti` |
+| `real_iti` | REAL's VQ-AE + GRU-prior ROC-AUC per head (`real_common/`) | same as `iti`, strength s/s_max (paper Eq. 11) | REAL_ICLR `OneForAll.py` + `validate_2fold.py --method REAL` |
+| `real_lofit` | REAL rankings, top 32 | LoFiT's DPO-tuned per-head bias (`real_lofit/dpo_bias.py`) | LoFiT `lofit_trainer.py` (TRL 0.8.1 DPO) |
+| `qkv_lens` | IG attribution of a QKV-Lens detector over the held-out val split (`qkv_lens/locate.py`) | per-question routed cluster pushes (`qkv_lens/direction.py`) | this repo |
+
+## Data
+
+- `src/protocol/data/TruthfulQA.csv`: REAL_ICLR's bundled CSV.
+- `src/real_common/released_head_sorted/`: REAL's released head rankings (set `head_sorted_dir` to use them instead of training).
+- `src/real_lofit/data/lofit_splits/`: LoFiT's bundled fold CSVs (same test questions as the protocol).
+- `cache/`: feature banks, REAL rankings, unsteered baselines, judge answers, qkv_lens head selections and detector splits. All of it is regenerable.

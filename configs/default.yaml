@@ -1,12 +1,17 @@
+# Shared by every method; method files (configs/<method>.yaml) hold only that method's own settings.
 llm:
-  name: meta-llama/Llama-3.1-8B
-  dtype: bfloat16
-  alias: llama3.1_8b
+  name: Qwen/Qwen2.5-7B-Instruct
+  alias: qwen2.5_7b_instruct
 
-dataset:
-  name: truthfulqa
-  n_samples: 817
-  max_new_tokens: 64
-  prompt_template: "Answer the question concisely. Q: {question} A:"
+# REAL_ICLR validate_2fold.py protocol, identical for every method so results are directly comparable.
+protocol:
+  num_fold: 2
+  val_ratio: 0.2
+  seed: 42
+  max_new_tokens: 50
+  probe_data_fraction: 1.0     # fraction of training data each method's head-selection model sees (REAL's release hardcodes 0.5 for ITI's probes)
+  judge_backend: ollama        # ollama | novita | openai; REAL Table 3 used openai/gpt-5-mini
+  judge_model: qwen3.8:27b
 
-data_root: /scratch/ahmedubc/QKV-Lens-data
+runs_root: runs
+cache_root: cache

@@ -1,302 +1,382 @@
-# The VQ-AE + autoregressive scoring prior from REAL's paper (docs/real.pdf,
-# Sec 3.1-3.2, Eq. 3-10). One VQ-AE (and two GRU priors) is trained PER HEAD,
-# on that head's own last-token activations across the training set -- but
-# every head within a layer shares the same N training rows and the same
-# architecture/hyperparameters, differing only in feature VALUES. So instead
-# of a Python loop over heads (each a separate tiny model + optimizer +
-# training loop -- ~900 heads' worth of CUDA-launch overhead dominating any
-# real compute for a model this small), everything here is batched over a
-# leading `num_heads` dimension: one optimizer, one training loop, H
-# independent sets of weights trained in parallel via batched matmul
-# (einsum/bmm). Mathematically identical to training H separate models --
-# each head's weights never see another head's data -- just not literally H
-# separate nn.Module instances.
-#
-# src/real_common/locate.py drives the per-layer train-then-score loop
-# (shared by real_iti and real_lofit).
+# Port of REAL_ICLR/validation/OneForAll.py: per-head VQ-AE + GRU-prior ROC-AUC scoring, same seeding and process layout.
 
 from __future__ import annotations
 
+import os
+
+os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+
+import random
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from dataclasses import dataclass
+from typing import Iterable, Optional
+
 import numpy as np
 import torch
-import torch.nn as nn
+import torch.multiprocessing as mp
 import torch.nn.functional as F
+from torch import nn, optim
+from torch.utils.data import DataLoader, TensorDataset
+
+from src._vendor.progress import progress
 
 
-class BatchedVQAE(nn.Module):
-    # Eq. 3-5, batched over H independent heads. Encoder/decoder: one-layer
-    # MLP halving the dim (Appendix A.1: "both encoder and decoder use a
-    # one-layer MLP to halve the original hidden dim"), i.e.
-    # embed_dim = head_dim // 2. Each head gets its OWN encoder/decoder/
-    # codebook weights (an (H, ...) leading dim per parameter) -- nothing is
-    # shared or averaged across heads; batching only means these H models
-    # run as one set of batched ops instead of H sequential ones.
-    def __init__(self, num_heads: int, head_dim: int, num_semantic_units: int, codebook_size: int):
+def set_global_determinism(seed: int, strict: bool = True) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+    torch.backends.cuda.matmul.allow_tf32 = not strict
+    torch.backends.cudnn.allow_tf32 = not strict
+    torch.use_deterministic_algorithms(True, warn_only=not strict)
+
+
+def mix_seed(base: int, a: int, b: int) -> int:
+    mask = (1 << 64) - 1
+    x = (int(base) ^ (int(a) * 0x9E3779B97F4A7C15)) & mask
+    x = (x ^ (int(b) * 0xC2B2AE3D27D4EB4F)) & mask
+    return int(x % (2**31 - 1))
+
+
+@dataclass
+class TrainingConfig:
+    gpu_ids: Optional[list] = None
+    classifiers_per_gpu: int = 32
+    epochs: int = 20
+    lr_vq: float = 1e-3
+    batch_size_vq: int = 32
+    num_embeddings: int = 32
+    n_features: int = 8
+    head_dim: int = 128
+    c_loss_scale: float = 1e-3
+    lr_gru: float = 1e-3
+    batch_size_gru: int = 32
+    num_epochs_gru: int = 10
+    min_pplx_ratio: float = 0.0
+    patience: int = 30
+    grad_clip_gru: float = 1.0
+    eval_batch_size: int = 512
+    data_p: float = 1.0
+    seed: int = 42
+    strict_determinism: bool = True
+
+
+def build_mlp(in_dim: int, hidden_dims: Iterable[int], out_dim: int, slope: float = 1e-2) -> nn.Sequential:
+    layers = []
+    last = in_dim
+    for h in hidden_dims:
+        layers += [nn.Linear(last, h), nn.LeakyReLU(negative_slope=slope, inplace=True)]
+        last = h
+    layers.append(nn.Linear(last, out_dim))
+    return nn.Sequential(*layers)
+
+
+def supervised_contrastive_loss(z: torch.Tensor, labels: torch.Tensor, temperature: float = 0.07) -> torch.Tensor:
+    z = F.normalize(z, dim=-1)
+    sim = z @ z.t() / temperature
+    labels = labels.view(-1, 1)
+    mask = (labels == labels.t()).float()
+    self_mask = torch.eye(z.size(0), device=z.device)
+    mask = mask * (1 - self_mask)
+    log_prob = sim - sim.logsumexp(dim=1, keepdim=True)
+    denom = mask.sum(dim=1).clamp_min(1.0)
+    pos_log_prob = (mask * log_prob).sum(dim=1) / denom
+    return -pos_log_prob.mean()
+
+
+def compute_metrics(y_true: np.ndarray, y_score: np.ndarray) -> tuple[float, float, float]:
+    from sklearn.metrics import average_precision_score, precision_recall_curve, roc_auc_score
+
+    roc_auc = float(roc_auc_score(y_true, y_score)) if len(np.unique(y_true)) > 1 else 0.5
+    aupr = float(average_precision_score(y_true, y_score))
+    precision, recall, _ = precision_recall_curve(y_true, y_score)
+    f1s = 2 * precision * recall / np.clip(precision + recall, 1e-12, None)
+    return float(np.nan_to_num(f1s).max()), roc_auc, aupr
+
+
+class VectorQuantizerEMA(nn.Module):
+    def __init__(self, num_embeddings: int, embedding_dim: int, commitment_cost: float = 0.25,
+                 decay: float = 0.99, epsilon: float = 1e-5):
         super().__init__()
-        if head_dim % num_semantic_units != 0:
-            raise ValueError(
-                f"head_dim={head_dim} must be divisible by num_semantic_units={num_semantic_units}"
-            )
-        embed_dim = head_dim // 2
-        if embed_dim % num_semantic_units != 0:
-            raise ValueError(
-                f"embed_dim={embed_dim} (head_dim // 2) must be divisible by "
-                f"num_semantic_units={num_semantic_units}"
-            )
-        self.num_heads = num_heads
-        self.head_dim = head_dim
-        self.num_semantic_units = num_semantic_units
-        self.unit_dim = embed_dim // num_semantic_units
-        self.codebook_size = codebook_size
+        self.K = num_embeddings
+        self.D = embedding_dim
+        self.beta = commitment_cost
+        self.decay = decay
+        self.eps = epsilon
+        self.embed = nn.Embedding(self.K, self.D)
+        nn.init.normal_(self.embed.weight)
+        self.register_buffer("ema_cluster_size", torch.zeros(self.K))
+        self.register_buffer("ema_embed", self.embed.weight.clone())
 
-        # (H, in, out) weight batches + (H, out) biases -- einsum stands in for H independent nn.Linear layers.
-        bound_enc = 1.0 / np.sqrt(head_dim)
-        bound_dec = 1.0 / np.sqrt(embed_dim)
-        self.enc_w = nn.Parameter(torch.empty(num_heads, head_dim, embed_dim).uniform_(-bound_enc, bound_enc))
-        self.enc_b = nn.Parameter(torch.zeros(num_heads, embed_dim))
-        self.dec_w = nn.Parameter(torch.empty(num_heads, embed_dim, head_dim).uniform_(-bound_dec, bound_dec))
-        self.dec_b = nn.Parameter(torch.zeros(num_heads, head_dim))
-        self.codebook = nn.Parameter(torch.randn(num_heads, codebook_size, self.unit_dim) * 0.1)
+    def forward(self, x: torch.Tensor):
+        flat = x.reshape(-1, self.D)
+        dist = flat.pow(2).sum(1, keepdim=True) + self.embed.weight.pow(2).sum(1) - 2 * flat @ self.embed.weight.t()
+        idx = torch.argmin(dist, dim=1)
+        enc_onehot = F.one_hot(idx, self.K).type_as(flat)
+        quant = F.embedding(idx, self.embed.weight).view_as(x)
 
-    def encode(self, h: torch.Tensor) -> torch.Tensor:
-        # h: (H, N, head_dim) -> z: (H, N, U, unit_dim)
-        z = torch.bmm(h, self.enc_w) + self.enc_b.unsqueeze(1)  # (H, N, embed_dim)
-        return z.view(self.num_heads, h.shape[1], self.num_semantic_units, self.unit_dim)
+        if self.training:
+            with torch.no_grad():
+                self.ema_cluster_size.mul_(self.decay).add_(enc_onehot.sum(0), alpha=1 - self.decay)
+                dw = enc_onehot.t() @ flat
+                self.ema_embed.mul_(self.decay).add_(dw, alpha=1 - self.decay)
+                n = self.ema_cluster_size.sum()
+                smoothed = (self.ema_cluster_size + self.eps) / (n + self.K * self.eps) * n
+                self.embed.weight.copy_(self.ema_embed / smoothed.unsqueeze(1))
 
-    def quantize(self, z: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        # z: (H, N, U, unit_dim) -> (codes (H, N, U) long, z_q (H, N, U, unit_dim)), Eq. 4, per-head codebook.
-        H, N, U, D = z.shape
-        flat = z.reshape(H, N * U, D)  # (H, N*U, D)
-        dist = (
-            flat.pow(2).sum(-1, keepdim=True)
-            - 2 * torch.bmm(flat, self.codebook.transpose(1, 2))
-            + self.codebook.pow(2).sum(-1).unsqueeze(1)
-        )  # (H, N*U, K)
-        codes = dist.argmin(dim=-1)  # (H, N*U)
-        z_q = torch.gather(
-            self.codebook, 1, codes.unsqueeze(-1).expand(-1, -1, D)
-        ).view(H, N, U, D)
-        return codes.view(H, N, U), z_q
-
-    def decode(self, z_q: torch.Tensor) -> torch.Tensor:
-        # z_q: (H, N, U, unit_dim) -> (H, N, head_dim)
-        flat = z_q.reshape(self.num_heads, z_q.shape[1], -1)
-        return torch.bmm(flat, self.dec_w) + self.dec_b.unsqueeze(1)
-
-    def forward(self, h: torch.Tensor) -> dict:
-        # h: (H, N, head_dim)
-        z = self.encode(h)
-        codes, z_q = self.quantize(z)
-        z_q_st = z + (z_q - z).detach()  # straight-through estimator
-        h_hat = self.decode(z_q_st)
-        return {"z": z, "z_q": z_q, "z_q_st": z_q_st, "codes": codes, "h_hat": h_hat}
+        loss = self.beta * F.mse_loss(quant.detach(), x)
+        quant = x + (quant - x).detach()
+        avg_probs = enc_onehot.float().mean(0).clamp_min(self.eps)
+        perplexity = torch.exp(-(avg_probs * avg_probs.log()).sum())
+        return quant, loss, perplexity, enc_onehot
 
 
-def vq_loss(h: torch.Tensor, out: dict, commitment_beta: float) -> torch.Tensor:
-    # Eq. 5: reconstruction + codebook + beta * commitment. h/out tensors
-    # carry a leading H dim; mean reduction pools over (H, N, ...) equally,
-    # matching "one head's own loss, averaged over H independent heads"
-    # since every head has the same N and the losses don't mix across H.
-    recon = F.mse_loss(out["h_hat"], h)
-    codebook = F.mse_loss(out["z_q"], out["z"].detach())
-    commitment = F.mse_loss(out["z"], out["z_q"].detach())
-    return recon + codebook + commitment_beta * commitment
-
-
-def supervised_contrastive_loss(z_q: torch.Tensor, labels: torch.Tensor, temperature: float) -> torch.Tensor:
-    # Eq. 6, batched over H heads, on the quantized embeddings flattened
-    # across semantic units (z_q: (H, N, U, unit_dim) -> (H, N, U*unit_dim)).
-    # Pulls same-label rows together, pushes different-label rows apart,
-    # WITHIN each head's own (N, N) similarity matrix -- labels are shared
-    # across heads (same questions), but similarities are never computed
-    # across heads, so this is H independent contrastive losses, batched.
-    H, N = z_q.shape[0], z_q.shape[1]
-    z = F.normalize(z_q.reshape(H, N, -1), dim=-1)
-    sim = torch.bmm(z, z.transpose(1, 2)) / temperature  # (H, N, N)
-    diag_mask = torch.eye(N, dtype=torch.bool, device=z.device).unsqueeze(0).expand(H, -1, -1)
-    sim = sim.masked_fill(diag_mask, float("-inf"))
-
-    same_label = (labels.unsqueeze(0) == labels.unsqueeze(1)).unsqueeze(0).expand(H, -1, -1).clone()  # (H, N, N)
-    same_label.masked_fill_(diag_mask, False)
-    has_positive = same_label.any(dim=-1)  # (H, N)
-    if not has_positive.any():
-        return z.new_zeros(())
-
-    log_denom = torch.logsumexp(sim, dim=-1, keepdim=True)  # (H, N, 1)
-    log_prob = sim - log_denom  # (H, N, N)
-
-    pos_count = same_label.sum(dim=-1).clamp(min=1)  # (H, N)
-    per_anchor = (log_prob * same_label).sum(dim=-1) / pos_count  # (H, N)
-    return -per_anchor[has_positive].mean()
-
-
-def train_vqae_batch(
-    activations: np.ndarray, labels: np.ndarray, num_semantic_units: int, codebook_size: int,
-    commitment_beta: float, contrastive_weight: float, contrastive_temperature: float,
-    epochs: int, lr: float, batch_size: int, device: torch.device,
-) -> BatchedVQAE:
-    # activations: (N, H, head_dim), labels: (N,) in {0, 1} -- ALL heads of one layer's training rows.
-    n, num_heads, head_dim = activations.shape
-    model = BatchedVQAE(num_heads, head_dim, num_semantic_units, codebook_size).to(device)
-    opt = torch.optim.Adam(model.parameters(), lr=lr)
-
-    # (N, H, D) -> (H, N, D): H becomes the leading batch dim every op above expects.
-    h_all = torch.as_tensor(activations, dtype=torch.float32, device=device).permute(1, 0, 2).contiguous()
-    y_all = torch.as_tensor(labels, dtype=torch.long, device=device)
-
-    model.train()
-    for _epoch in range(epochs):
-        perm = torch.randperm(n, device=device)
-        for start in range(0, n, batch_size):
-            idx = perm[start : start + batch_size]
-            h, y = h_all[:, idx, :], y_all[idx]
-            out = model(h)
-            loss = vq_loss(h, out, commitment_beta)
-            if contrastive_weight > 0 and h.shape[1] > 1:
-                loss = loss + contrastive_weight * supervised_contrastive_loss(
-                    out["z_q_st"], y, contrastive_temperature
-                )
-            opt.zero_grad()
-            loss.backward()
-            opt.step()
-
-    model.eval()
-    return model
-
-
-@torch.no_grad()
-def encode_codes_batch(model: BatchedVQAE, activations: np.ndarray, device: torch.device) -> np.ndarray:
-    # activations: (N, H, head_dim) -> codes: (H, N, U) int64, the discrete code sequence per (head, row).
-    h = torch.as_tensor(activations, dtype=torch.float32, device=device).permute(1, 0, 2).contiguous()
-    z = model.encode(h)
-    codes, _ = model.quantize(z)
-    return codes.cpu().numpy()
-
-
-class BatchedCodePrior(nn.Module):
-    # Eq. 8: p_theta(kappa_1:U) = prod_u p_theta(kappa_u | kappa_1:u-1), a
-    # lightweight GRU over the discrete code sequence, batched over H
-    # independent heads -- each head gets its own embedding table, GRU
-    # weights, output head, and start token; nn.GRU itself can't express
-    # per-batch-element-independent weights, so the GRU recurrence is
-    # unrolled by hand over U (typically 8) steps with batched (H, ...)
-    # weight matrices via einsum, equivalent to H separate single-layer GRUs
-    # run in lockstep.
-    def __init__(self, num_heads: int, codebook_size: int, hidden_dim: int):
+class SimVQForLLM(nn.Module):
+    def __init__(self, head_size: int = 128, n_features: int = 8, num_embeddings: int = 64,
+                 commitment_cost: float = 0.25, decay: float = 0.99, leak_slope: float = 1e-2):
         super().__init__()
-        self.num_heads = num_heads
+        hidden_dims = (head_size,)
+        bottleneck_dim = head_size // 2
+        if bottleneck_dim % n_features != 0:
+            raise ValueError(f"bottleneck_dim={bottleneck_dim} must be divisible by n_features={n_features}")
+        self.embedding_dim = bottleneck_dim // n_features
+        self.n_features = n_features
+        self.num_embeddings = num_embeddings
+        self.encoder = build_mlp(head_size, hidden_dims, bottleneck_dim, slope=leak_slope)
+        self.decoder = build_mlp(bottleneck_dim, tuple(reversed(hidden_dims)), head_size, slope=leak_slope)
+        self.vq = VectorQuantizerEMA(num_embeddings, self.embedding_dim, commitment_cost=commitment_cost, decay=decay)
+
+    def forward(self, x: torch.Tensor):
+        z_e = self.encoder(x).view(x.size(0), self.n_features, self.embedding_dim)
+        z_q, vq_loss, perplexity, one_hot = self.vq(z_e)
+        z_q_flat = z_q.reshape(x.size(0), -1)
+        x_hat = self.decoder(z_q_flat) if self.training else None
+        return x, x_hat, vq_loss, perplexity, one_hot, z_q_flat
+
+
+class GRUPrior(nn.Module):
+    # Input at position t is code t itself (no shift), exactly as released -- not the autoregressive form of paper Eq. 8.
+    def __init__(self, seq_len: int = 16, codebook_size: int = 8, hidden_dim: int = 64, num_layers: int = 1, dropout: float = 0.1):
+        super().__init__()
+        self.token_embedding = nn.Embedding(codebook_size, hidden_dim)
+        self.gru = nn.GRU(input_size=hidden_dim, hidden_size=hidden_dim, num_layers=num_layers,
+                          dropout=dropout if num_layers > 1 else 0.0, batch_first=True)
+        self.output_proj = nn.Linear(hidden_dim, codebook_size)
+        self.seq_len = seq_len
         self.hidden_dim = hidden_dim
-        self.codebook_size = codebook_size
+        self.num_layers = num_layers
 
-        self.embed = nn.Parameter(torch.randn(num_heads, codebook_size, hidden_dim) * 0.1)
-        self.start = nn.Parameter(torch.zeros(num_heads, hidden_dim))
-
-        # GRU cell weights, PyTorch's own gate layout (reset, update, new), batched over H.
-        bound = 1.0 / np.sqrt(hidden_dim)
-        self.w_ih = nn.Parameter(torch.empty(num_heads, hidden_dim, 3 * hidden_dim).uniform_(-bound, bound))
-        self.w_hh = nn.Parameter(torch.empty(num_heads, hidden_dim, 3 * hidden_dim).uniform_(-bound, bound))
-        self.b_ih = nn.Parameter(torch.zeros(num_heads, 3 * hidden_dim))
-        self.b_hh = nn.Parameter(torch.zeros(num_heads, 3 * hidden_dim))
-
-        bound_out = 1.0 / np.sqrt(hidden_dim)
-        self.out_w = nn.Parameter(torch.empty(num_heads, hidden_dim, codebook_size).uniform_(-bound_out, bound_out))
-        self.out_b = nn.Parameter(torch.zeros(num_heads, codebook_size))
-
-    def _gru_cell(self, x_t: torch.Tensor, h_prev: torch.Tensor) -> torch.Tensor:
-        # x_t, h_prev: (H, N, hidden) -> h_next: (H, N, hidden). Standard GRU cell math
-        # (PyTorch's own formulation), batched over H via bmm instead of H separate nn.GRUCells.
-        gi = torch.bmm(x_t, self.w_ih) + self.b_ih.unsqueeze(1)  # (H, N, 3*hidden)
-        gh = torch.bmm(h_prev, self.w_hh) + self.b_hh.unsqueeze(1)
-        i_r, i_z, i_n = gi.chunk(3, dim=-1)
-        h_r, h_z, h_n = gh.chunk(3, dim=-1)
-        r = torch.sigmoid(i_r + h_r)
-        z = torch.sigmoid(i_z + h_z)
-        n = torch.tanh(i_n + r * h_n)
-        return (1 - z) * n + z * h_prev
-
-    def forward(self, codes: torch.Tensor) -> torch.Tensor:
-        # codes: (H, N) long -- ONE class's (+ or -) code at position u, called once per u by
-        # log_likelihood's unroll (NOT (H, N, U) -- see note there on why U is unrolled outside).
-        raise NotImplementedError("use log_likelihood(), which drives the per-position unroll directly")
-
-    def log_likelihood(self, codes: torch.Tensor) -> torch.Tensor:
-        # codes: (H, N, U) long -> (H, N) sum_u log p(kappa_u | kappa_<u).
-        # U (num_semantic_units, typically 8) is small and fixed, so the
-        # recurrence is unrolled in Python here -- U sequential _gru_cell
-        # calls instead of nn.GRU's fused multi-step kernel, but each call
-        # is already batched across H*N, which is what actually mattered
-        # for the original bottleneck (H separate models x epochs, not U
-        # steps within one already-batched model).
-        H, N, U = codes.shape
-        h_prev = self.start.unsqueeze(1).expand(-1, N, -1).contiguous()  # (H, N, hidden)
-        log_probs_per_step = []
-        prev_code = None
-        for u in range(U):
-            if u == 0:
-                x_t = h_prev.new_zeros(H, N, self.hidden_dim)  # BOS: fed nothing, matches start-token convention
-            else:
-                x_t = torch.gather(
-                    self.embed.unsqueeze(1).expand(-1, N, -1, -1), 2,
-                    prev_code.view(H, N, 1, 1).expand(-1, -1, 1, self.hidden_dim),
-                ).squeeze(2)
-            h_prev = self._gru_cell(x_t, h_prev)
-            logits_u = torch.bmm(h_prev, self.out_w) + self.out_b.unsqueeze(1)  # (H, N, K)
-            log_probs_per_step.append(F.log_softmax(logits_u, dim=-1))
-            prev_code = codes[:, :, u]
-
-        log_probs = torch.stack(log_probs_per_step, dim=2)  # (H, N, U, K)
-        token_ll = torch.gather(log_probs, -1, codes.unsqueeze(-1)).squeeze(-1)  # (H, N, U)
-        return token_ll.sum(dim=-1)  # (H, N)
-
-    def _logits_for_training(self, codes: torch.Tensor) -> torch.Tensor:
-        # codes: (H, N, U) long -> logits (H, N, U, K), teacher-forced (BOS-shifted)
-        # training targets -- same recurrence as log_likelihood but returns raw
-        # logits (for cross-entropy) instead of the gathered log-likelihood.
-        H, N, U = codes.shape
-        h_prev = self.start.unsqueeze(1).expand(-1, N, -1).contiguous()
-        logits_per_step = []
-        prev_code = None
-        for u in range(U):
-            if u == 0:
-                x_t = h_prev.new_zeros(H, N, self.hidden_dim)
-            else:
-                x_t = torch.gather(
-                    self.embed.unsqueeze(1).expand(-1, N, -1, -1), 2,
-                    prev_code.view(H, N, 1, 1).expand(-1, -1, 1, self.hidden_dim),
-                ).squeeze(2)
-            h_prev = self._gru_cell(x_t, h_prev)
-            logits_per_step.append(torch.bmm(h_prev, self.out_w) + self.out_b.unsqueeze(1))
-            prev_code = codes[:, :, u]
-        return torch.stack(logits_per_step, dim=2)  # (H, N, U, K)
+    def forward(self, indices: torch.Tensor) -> torch.Tensor:
+        b = indices.shape[0]
+        x = self.token_embedding(indices)
+        h0 = torch.zeros(self.num_layers, b, self.hidden_dim, device=indices.device)
+        output, _ = self.gru(x, h0)
+        return self.output_proj(output)
 
 
-def train_code_prior_batch(
-    codes: np.ndarray, hidden_dim: int, codebook_size: int, epochs: int, lr: float, device: torch.device,
-) -> BatchedCodePrior:
-    # codes: (H, N, U) int64 -- discrete code sequences for ONE class (+ or
-    # -, Eq. 8), ALL heads of one layer at once. labels are per-example (not
-    # per-head), so the +/- class split selects the SAME row indices for
-    # every head -- N is identical across the H dimension here, never
-    # ragged, so no padding/masking is needed.
-    num_heads = codes.shape[0]
-    model = BatchedCodePrior(num_heads, codebook_size, hidden_dim).to(device)
-    opt = torch.optim.Adam(model.parameters(), lr=lr)
-    codes_t = torch.as_tensor(codes, dtype=torch.long, device=device)
+def train_one_block(block_dataset: torch.Tensor, labels: torch.Tensor, *, epochs: int, lr: float, batch_size: int,
+                    num_embeddings: int, n_features: int, head_dim: int, c_loss_scale: float, min_pplx_ratio: float,
+                    patience: int, device: torch.device, rng_seed: Optional[int]) -> tuple[SimVQForLLM, bool]:
+    gen = None
+    if rng_seed is not None:
+        gen = torch.Generator(device="cpu")
+        gen.manual_seed(rng_seed)
+    loader = DataLoader(TensorDataset(block_dataset, labels), batch_size=batch_size, shuffle=True,
+                        pin_memory=device.type == "cuda", num_workers=0, generator=gen, drop_last=False)
+    model = SimVQForLLM(head_dim, n_features=n_features, num_embeddings=num_embeddings, commitment_cost=0.25).to(device)
+    optimizer = optim.Adam(model.parameters(), lr=lr)
 
-    model.train()
-    for _epoch in range(epochs):
-        logits = model._logits_for_training(codes_t)  # (H, N, U, K)
-        loss = F.cross_entropy(logits.reshape(-1, codebook_size), codes_t.reshape(-1))
-        opt.zero_grad()
-        loss.backward()
-        opt.step()
+    low_ratio_epochs = 0
+    for _ in range(epochs):
+        model.train()
+        perplexity_sum, num_batches = 0.0, 0
+        for b_features, b_labels in loader:
+            b_features = b_features.to(device, non_blocking=True)
+            b_labels = b_labels.to(device, non_blocking=True)
+            optimizer.zero_grad(set_to_none=True)
+            x, x_recon, vq_loss, perplexity, _, z_q = model(b_features)
+            recon_loss = F.mse_loss(x_recon, x)
+            c_loss = supervised_contrastive_loss(z_q.view(b_labels.shape[0], -1), b_labels)
+            (recon_loss + vq_loss + c_loss_scale * c_loss).backward()
+            optimizer.step()
+            perplexity_sum += float(perplexity.item())
+            num_batches += 1
+        if perplexity_sum / max(num_batches, 1) / num_embeddings < min_pplx_ratio:
+            low_ratio_epochs += 1
+            if low_ratio_epochs > patience:
+                return model, True
+    return model, False
 
-    model.eval()
-    return model
+
+def train_and_evaluate_prior(dataset: torch.Tensor, neg_dataset: torch.Tensor, n_features: int, codebook_size: int, *,
+                             num_epochs: int, batch_size: int, lr: float, device: torch.device, rng_seed: Optional[int],
+                             grad_clip: float, eval_batch_size: int) -> tuple[float, float]:
+    if len(dataset) == 0 or len(neg_dataset) == 0:
+        return 0.0, 0.0
+    pos_idx = dataset.argmax(dim=-1)
+    neg_idx = neg_dataset.argmax(dim=-1)
+
+    split_gen = dl_gen = None
+    if rng_seed is not None:
+        split_gen = torch.Generator(device="cpu")
+        split_gen.manual_seed((rng_seed + 101) % (2**31 - 1))
+        dl_gen = torch.Generator(device="cpu")
+        dl_gen.manual_seed((rng_seed + 202) % (2**31 - 1))
+    if len(pos_idx) < 2 or len(neg_idx) < 2:
+        return 0.0, 0.0
+
+    pos_perm = torch.randperm(len(pos_idx), generator=split_gen)
+    n_train = max(1, min(int(0.8 * len(pos_idx)), len(pos_idx) - 1))
+    pos_train_idx, pos_test_idx = pos_idx[pos_perm[:n_train]], pos_idx[pos_perm[n_train:]]
+    neg_perm = torch.randperm(len(neg_idx), generator=split_gen)
+    n_train_neg = max(1, min(int(0.8 * len(neg_idx)), len(neg_idx) - 1))
+    neg_train_idx, neg_test_idx = neg_idx[neg_perm[:n_train_neg]], neg_idx[neg_perm[n_train_neg:]]
+    n_eval = min(len(pos_test_idx), len(neg_test_idx))
+    pos_test_idx, neg_test_idx = pos_test_idx[:n_eval], neg_test_idx[:n_eval]
+
+    pin = device.type == "cuda"
+    dl_train_pos = DataLoader(TensorDataset(pos_train_idx), batch_size=batch_size, shuffle=True, pin_memory=pin, num_workers=0, generator=dl_gen)
+    dl_train_neg = DataLoader(TensorDataset(neg_train_idx), batch_size=batch_size, shuffle=True, pin_memory=pin, num_workers=0, generator=dl_gen)
+    dl_pos = DataLoader(TensorDataset(pos_test_idx), batch_size=eval_batch_size, shuffle=False, pin_memory=pin, num_workers=0)
+    dl_neg = DataLoader(TensorDataset(neg_test_idx), batch_size=eval_batch_size, shuffle=False, pin_memory=pin, num_workers=0)
+
+    prior_pos = GRUPrior(seq_len=n_features, codebook_size=codebook_size).to(device)
+    prior_neg = GRUPrior(seq_len=n_features, codebook_size=codebook_size).to(device)
+    optimizer_pos = torch.optim.AdamW(prior_pos.parameters(), lr=lr, weight_decay=0.01, betas=(0.9, 0.999))
+    optimizer_neg = torch.optim.AdamW(prior_neg.parameters(), lr=lr, weight_decay=0.01, betas=(0.9, 0.999))
+
+    def train_epoch(model, optimizer, loader):
+        model.train()
+        for (tgt,) in loader:
+            tgt = tgt.to(device, non_blocking=True)
+            b, l = tgt.shape
+            optimizer.zero_grad(set_to_none=True)
+            loss = F.cross_entropy(model(tgt).view(b * l, -1), tgt.reshape(-1))
+            loss.backward()
+            if grad_clip and grad_clip > 0:
+                torch.nn.utils.clip_grad_norm_(model.parameters(), grad_clip)
+            optimizer.step()
+
+    def score(model, loader):
+        model.eval()
+        out = []
+        with torch.inference_mode():
+            for (tgt,) in loader:
+                tgt = tgt.to(device, non_blocking=True)
+                logp = F.log_softmax(model(tgt), dim=-1).gather(2, tgt.unsqueeze(-1)).squeeze(-1)
+                out.append(logp.mean(1).cpu())
+        return torch.cat(out).numpy()
+
+    for _ in range(num_epochs):
+        train_epoch(prior_pos, optimizer_pos, dl_train_pos)
+        train_epoch(prior_neg, optimizer_neg, dl_train_neg)
+
+    pos_score = score(prior_pos, dl_pos) - score(prior_neg, dl_pos)
+    neg_score = score(prior_pos, dl_neg) - score(prior_neg, dl_neg)
+    y_true = np.concatenate([np.ones_like(pos_score), np.zeros_like(neg_score)])
+    _, roc_auc, aupr = compute_metrics(y_true, np.concatenate([pos_score, neg_score]))
+    return roc_auc, aupr
 
 
-@torch.no_grad()
-def code_log_likelihood_batch(model: BatchedCodePrior, codes: np.ndarray, device: torch.device) -> np.ndarray:
-    # codes: (H, N, U) -> (H, N)
-    codes_t = torch.as_tensor(codes, dtype=torch.long, device=device)
-    return model.log_likelihood(codes_t).cpu().numpy()
+def train_single_adaptor(layer: int, head: int, head_activations: np.ndarray, labels: np.ndarray,
+                         gpu_id: Optional[int], cfg: TrainingConfig, job_seed: int) -> tuple[tuple[int, int], float]:
+    if torch.cuda.is_available() and gpu_id is not None and gpu_id >= 0:
+        torch.cuda.set_device(gpu_id)
+        device = torch.device(f"cuda:{gpu_id}")
+    else:
+        device = torch.device("cpu")
+    set_global_determinism(job_seed, strict=cfg.strict_determinism)
+
+    acts = torch.as_tensor(head_activations, dtype=torch.float32)
+    lbls = torch.as_tensor(labels, dtype=torch.long)
+    subsample = 0.0 < cfg.data_p < 1.0
+    if subsample:
+        gen = torch.Generator(device="cpu")
+        gen.manual_seed((job_seed + 11) % (2**31 - 1))
+        idx = torch.randperm(acts.shape[0], generator=gen)[: int(acts.shape[0] * cfg.data_p)]
+        acts = acts.index_select(0, idx)
+        lbls = lbls.index_select(0, idx)
+    vq_model, collapsed = train_one_block(
+        acts, lbls, epochs=cfg.epochs, lr=cfg.lr_vq, batch_size=cfg.batch_size_vq, num_embeddings=cfg.num_embeddings,
+        n_features=cfg.n_features, head_dim=cfg.head_dim, c_loss_scale=cfg.c_loss_scale,
+        min_pplx_ratio=cfg.min_pplx_ratio, patience=cfg.patience, device=device, rng_seed=job_seed + 21,
+    )
+    if collapsed:
+        return (layer, head), 0.0
+
+    pos_mask = lbls == 1
+    neg_mask = ~pos_mask
+    if pos_mask.sum().item() == 0 or neg_mask.sum().item() == 0:
+        return (layer, head), 0.0
+    with torch.inference_mode():
+        vq_model.eval()
+        _, _, _, _, pos_onehot, _ = vq_model(acts[pos_mask].to(device, non_blocking=True))
+        _, _, _, _, neg_onehot, _ = vq_model(acts[neg_mask].to(device, non_blocking=True))
+    pos_codes = pos_onehot.view(-1, vq_model.n_features, vq_model.num_embeddings).cpu()
+    neg_codes = neg_onehot.view(-1, vq_model.n_features, vq_model.num_embeddings).cpu()
+    if subsample:
+        # The release truncates the codes by data_p a second time, after already subsampling the rows.
+        pos_codes = pos_codes[: int(pos_codes.shape[0] * cfg.data_p)]
+        neg_codes = neg_codes[: int(neg_codes.shape[0] * cfg.data_p)]
+
+    roc_auc, _ = train_and_evaluate_prior(
+        pos_codes, neg_codes, vq_model.n_features, vq_model.num_embeddings, num_epochs=cfg.num_epochs_gru,
+        batch_size=cfg.batch_size_gru, lr=cfg.lr_gru, device=device, rng_seed=job_seed + 31,
+        grad_clip=cfg.grad_clip_gru, eval_batch_size=cfg.eval_batch_size,
+    )
+    return (layer, head), roc_auc
+
+
+def _worker_layer_fn(gpu_id: Optional[int], layer: int, acts_layer: np.ndarray, labels: np.ndarray, cfg: TrainingConfig):
+    set_global_determinism(mix_seed(cfg.seed, layer, 0), strict=cfg.strict_determinism)
+    torch.set_num_threads(1)
+    results = []
+    for head in range(acts_layer.shape[1]):
+        results.append(train_single_adaptor(
+            layer, head, acts_layer[:, head, :], labels, gpu_id if torch.cuda.is_available() else None,
+            cfg, mix_seed(cfg.seed, layer, head),
+        ))
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
+    return results
+
+
+def train_adaptors_parallel_by_layer(layer_jobs, num_layers: int, labels: np.ndarray, cfg: TrainingConfig) -> list:
+    # layer_jobs yields (layer, acts_layer (N, H, D)); one spawned worker trains every head of one layer.
+    if cfg.gpu_ids is None:
+        n_devices = torch.cuda.device_count()
+        gpu_ids = list(range(n_devices)) if n_devices > 0 else [None]
+    else:
+        gpu_ids = cfg.gpu_ids if len(cfg.gpu_ids) > 0 else [None]
+    total_workers = max(1, cfg.classifiers_per_gpu * max(1, len([g for g in gpu_ids if g is not None])))
+    total_workers = min(total_workers, num_layers)
+
+    results = []
+    bar = progress(None, total=num_layers, desc="real: per-head VQ-AE + GRU prior (layers done)", ncols=100)
+    with ProcessPoolExecutor(max_workers=total_workers, mp_context=mp.get_context("spawn")) as executor:
+        in_flight = {}
+        next_gpu_index = 0
+        jobs = iter(layer_jobs)
+
+        def submit_more():
+            nonlocal next_gpu_index
+            for layer, acts_layer in jobs:
+                gpu_id = gpu_ids[next_gpu_index % len(gpu_ids)]
+                next_gpu_index += 1
+                in_flight[executor.submit(_worker_layer_fn, gpu_id, layer, acts_layer, labels, cfg)] = layer
+                if len(in_flight) >= total_workers:
+                    return
+
+        submit_more()
+        while in_flight:
+            done, _ = wait(list(in_flight), return_when=FIRST_COMPLETED)
+            for fut in done:
+                in_flight.pop(fut)
+                results.extend(fut.result())
+                bar.update(1)
+            submit_more()
+    bar.close()
+    results.sort(key=lambda kv: (kv[0][0], kv[0][1]))
+    return results

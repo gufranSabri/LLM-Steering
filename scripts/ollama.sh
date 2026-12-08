@@ -1,6 +1,6 @@
 #!/bin/bash
-# Local Ollama server for the "ollama" judge_backend (configs/iti.yaml's
-# iti.judge_backend); binary and models live under $OLLAMA_DIR.
+# Local Ollama server for protocol.judge_backend: ollama (configs/default.yaml);
+# binary and models live under $OLLAMA_DIR.
 #
 #   bash scripts/ollama.sh install               # once, login node (needs internet)
 #   bash scripts/ollama.sh pull qwen3.8:27b      # once, login node (needs internet)

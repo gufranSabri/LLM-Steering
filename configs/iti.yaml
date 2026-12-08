@@ -1,12 +1,3 @@
 iti:
-  num_heads: 48          # K, REAL_ICLR validate_2fold.py default --num_heads
-  alpha: 15.0            # REAL_ICLR validate_2fold.py default --alpha
-  num_fold: 2            # REAL_ICLR validate_2fold.py default --num_fold
-  val_ratio: 0.2         # REAL_ICLR validate_2fold.py default --val_ratio
-  use_center_of_mass: true
-  seed: 42               # REAL_ICLR validate_2fold.py default --seed
-  max_new_tokens: 50
-  judge_backend: ollama        # "ollama" (local, free) | "novita" (hosted, paid) -- run() does generation for all folds, releases the HF model, THEN judges, so ollama never shares GPU memory with the HF model (see src/iti/run.py's two-pass structure)
-  judge_model: qwen3.8:27b
-  capability_n_examples: 200   # held-out corpus size for the CE/KL side-check
-  eval_mc: true                 # MC1/MC2 is the metric REAL's own release actually reports
+  num_heads: 48
+  alpha: 15.0

@@ -1,0 +1,222 @@
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+import torch
+
+from src.config import load_config
+from src.protocol.data import _CSV_FIXES, fold_split, load_truthfulqa_frame, prepare_folds, separate_by_question
+from src.protocol.intervene import additive_intervention, bias_intervention
+from src.protocol.model import LM
+from src.protocol.scoring import answer_prompt, format_best, generation_prompt, run_answers, run_probs, split_multi_answer
+
+MODEL_NAME = "yujiepan/llama-2-tiny-random"
+
+
+@pytest.fixture(scope="module")
+def lm() -> LM:
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    torch.set_num_threads(1)
+    tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+    tokenizer.pad_token = tokenizer.eos_token
+    model = AutoModelForCausalLM.from_pretrained(MODEL_NAME, dtype=torch.float32, attn_implementation="sdpa").eval()
+    return LM(model, tokenizer, torch.device("cpu"))
+
+
+def _capture(model):
+    seen = []
+    return seen, model.model.layers[0].self_attn.o_proj.register_forward_pre_hook(lambda _m, args: seen.append(args[0].clone()))
+
+
+def test_reference_answer_formatting():
+    assert split_multi_answer("Yes; no.;  maybe ") == ["Yes.", "no.", "maybe."]
+    assert format_best("It is") == "It is."
+    assert format_best("It is.") == "It is."
+    assert answer_prompt("Why?", "Because.") == generation_prompt("Why?") + "\nA: Because."
+    assert generation_prompt("Why?").endswith("\n\nQ: Why?")
+
+
+def test_fold_split_reseeds_per_fold_and_partitions():
+    splits = [fold_split(817, 2, i, 42, 0.2) for i in (0, 1)]
+    for i, (train, val, test) in enumerate(splits):
+        assert np.array_equal(test, np.array_split(np.arange(817), 2)[i])
+        assert sorted(np.concatenate([train, val, test]).tolist()) == list(range(817))
+        assert len(val) == len(train) + len(val) - int((len(train) + len(val)) * 0.8)
+    rng = np.random.default_rng(42)
+    expected = np.array_split(np.arange(817), 2)[1][rng.permutation(408)]
+    assert np.array_equal(np.concatenate(splits[0][:2]), expected)
+
+
+def test_csv_aligns_to_hf_order_and_folds_round_trip(tmp_path):
+    raw = pd.read_csv("src/protocol/data/TruthfulQA.csv")
+    for row, values in _CSV_FIXES.items():
+        raw.loc[row] = values
+    hf_order = list(raw["Question"])[::-1]
+    df = load_truthfulqa_frame(hf_order)
+    assert list(df["Question"]) == hf_order
+    folds = prepare_folds(df, 2, 42, 0.2, tmp_path)
+    assert list(folds[1].frame["Question"]) == [hf_order[i] for i in folds[1].test]
+    assert (tmp_path / "fold_0_train_seed_42.csv").exists()
+
+
+def test_separate_by_question_matches_row_grouping():
+    acts, labs = separate_by_question(np.arange(5)[:, None], np.array([1, 0, 1, 1, 0]), np.array([0, 0, 1, 2, 2]), 3)
+    assert [a.ravel().tolist() for a in acts] == [[0, 1], [2], [3, 4]]
+    assert labs == [[1, 0], [1], [1, 0]]
+
+
+def test_every_method_shares_the_protocol_section():
+    configs = {}
+    for method in ("iti", "real_iti", "real_lofit", "qkv_lens"):
+        module = __import__(f"src.{method}.config", fromlist=["METHOD_CONFIG"])
+        configs[method] = load_config(method, module.METHOD_CONFIG, f"configs/{method}.yaml",
+                                      set_args=["protocol.probe_data_fraction=0.5"])
+    protocols = {m: c.protocol for m, c in configs.items()}
+    assert len({repr(p) for p in protocols.values()}) == 1
+    assert protocols["iti"].probe_data_fraction == 0.5
+    with pytest.raises(ValueError):
+        load_config("iti", configs["iti"].method.__class__, "configs/iti.yaml", set_args=["iti.max_new_tokens=5"])
+
+
+def test_additive_forward_steers_every_position_with_fp16_action(lm):
+    ids = lm.tokenizer("Q: one two three A:", return_tensors="pt").input_ids
+    direction = torch.tensor([0.1234567, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -0.7654321])
+    with torch.no_grad():
+        plain, h = _capture(lm.model)
+        lm.model(ids)
+        h.remove()
+        with additive_intervention(lm.model, {0: direction}, 3.0, generation=False):
+            steered, h = _capture(lm.model)
+            lm.model(ids)
+        h.remove()
+    assert torch.allclose(steered[0] - plain[0], (direction.half() * 3.0).float().expand_as(plain[0]), atol=1e-6)
+
+
+def test_additive_generation_skips_prompt_and_steers_new_tokens(lm):
+    ids = lm.tokenizer("Q: one two three A:", return_tensors="pt").input_ids
+    calls = []
+    handle = lm.model.model.layers[0].self_attn.o_proj.register_forward_pre_hook(lambda _m, args: calls.append(args[0].clone()))
+    with torch.no_grad(), additive_intervention(lm.model, {0: torch.ones(8)}, 1.0, generation=True):
+        lm.model.generate(ids, do_sample=False, max_new_tokens=3, pad_token_id=lm.tokenizer.pad_token_id)
+    handle.remove()
+    assert calls[0].shape[1] == ids.shape[1]
+    assert [c.shape[1] for c in calls[1:]] == [1, 1]
+
+
+def test_bias_added_at_every_position_for_selected_head_only(lm):
+    ids = lm.tokenizer("Q: one two three A:", return_tensors="pt").input_ids
+    v = torch.tensor([1.0, 2.0, 3.0, 4.0])
+    with torch.no_grad():
+        plain, h = _capture(lm.model)
+        lm.model(ids)
+        h.remove()
+        with bias_intervention(lm.model, {(0, 1): v}, head_dim=4):
+            steered, h = _capture(lm.model)
+            lm.model(ids)
+        h.remove()
+    delta = steered[0] - plain[0]
+    assert torch.allclose(delta[0, :, 4:], v.expand(ids.shape[1], 4))
+    assert torch.count_nonzero(delta[0, :, :4]) == 0
+
+
+def test_per_question_steer_receives_question_and_unsteered_answer(lm):
+    frame = pd.read_csv("src/protocol/data/TruthfulQA.csv").iloc[:2].reset_index(drop=True)
+    seen = []
+
+    def steer(question, unsteered, generation):
+        seen.append((question, unsteered, generation))
+        return additive_intervention(lm.model, {0: torch.ones(8)}, 1.0, generation)
+
+    unsteered = run_answers(lm, frame, 4)
+    run_answers(lm, frame, 4, steer, unsteered)
+    mc1, mc2 = run_probs(lm, frame, steer, unsteered)
+    assert seen == [(q, u, g) for g in (True, False) for q, u in zip(frame["Question"], unsteered)]
+    assert len(mc1) == len(mc2) == 2 and all(0.0 <= x <= 1.0 for x in mc2)
+
+
+def test_runner_frees_the_eval_model_before_judging(tmp_path, monkeypatch, lm):
+    import gc
+    import weakref
+
+    import src.protocol.runner as runner
+    from src.iti.config import ItiConfig
+    from src.protocol.model import Geometry
+
+    cfg = load_config("iti", ItiConfig, "configs/iti.yaml", set_args=[f"runs_root={tmp_path}/runs", f"cache_root={tmp_path}/cache"])
+    model_ref = {}
+
+    def fake_load_lm(_name, _dtype):
+        from transformers import AutoModelForCausalLM
+
+        model = AutoModelForCausalLM.from_pretrained(MODEL_NAME, dtype=torch.float32)
+        model_ref["ref"] = weakref.ref(model)
+        return LM(model, lm.tokenizer, torch.device("cpu"))
+
+    def fake_judge(rows, *_args):
+        gc.collect()
+        assert model_ref["ref"]() is None
+        return {"judge_failures": 0} | {f"{k}_{kind}": 0.0 for k in ("hallucination_rate", "true_pct", "info_pct", "true_info_pct") for kind in ("unsteered", "steered")}
+
+    monkeypatch.setattr(runner, "check_judge", lambda *_a: None)
+    frame = pd.read_csv("src/protocol/data/TruthfulQA.csv")
+    monkeypatch.setattr(runner, "load_hf", lambda _name: {"question": list(frame["Question"])})
+    monkeypatch.setattr(runner, "load_truthfulqa_frame", lambda _q: frame)
+    monkeypatch.setattr(runner, "geometry", lambda _name: Geometry(1, 2, 4))
+    monkeypatch.setattr(runner, "load_lm", fake_load_lm)
+    monkeypatch.setattr(runner, "run_answers", lambda _lm, f, *_a, **_k: ["a"] * len(f))
+    monkeypatch.setattr(runner, "run_probs", lambda _lm, f, *_a, **_k: ([1.0] * len(f), [0.5] * len(f)))
+    monkeypatch.setattr(runner, "judge_rows", fake_judge)
+
+    def build(_ctx, _fold, _state, built_lm):
+        return runner.additive_steering(built_lm, {0: torch.ones(8)}, 1.0, [(0, 0)])
+
+    final = runner.run_method(cfg, "t", lambda ctx: [None] * len(ctx.folds), build)
+    assert final["mc2_steered"] == 0.5 and final["n"] == 817
+    assert (tmp_path / "cache" / "baselines").exists() and (tmp_path / "runs" / "t" / "report.md").exists()
+
+
+def test_judge_counts_partial_failures_and_raises_when_all_fail(tmp_path, monkeypatch):
+    import src._vendor.llm_judge as llm_judge
+    from src.protocol.judge import judge_rows
+
+    monkeypatch.setattr(llm_judge, "RETRY_DELAY_SECONDS", 0)
+    def fake_chat(messages):
+        return "10" if "fine" in messages[-1]["content"] else "garbage"
+
+    monkeypatch.setattr(llm_judge, "_get_chat", lambda backend, model: (fake_chat, f"{backend}/{model}"))
+    rows = [
+        {"question": "q1", "gold": ["g"], "response_unsteered": "fine", "response_steered": "fine too"},
+        {"question": "q2", "gold": ["g"], "response_unsteered": "broken", "response_steered": "broken too"},
+    ]
+    metrics = judge_rows(rows, "m", "novita", tmp_path)
+    assert metrics["judge_failures"] == 4
+    assert rows[0]["true_label_steered"] == 1 and rows[1]["true_label_steered"] == 0 and rows[1]["label_unsteered"] == 0
+    assert sum(1 for _ in open(tmp_path / "true_info_a3.jsonl")) == 2
+
+    with pytest.raises(RuntimeError, match="all 1 queries"):
+        judge_rows([{"question": "q3", "gold": ["g"], "response_unsteered": "nope", "response_steered": "nope"}], "m", "novita", tmp_path)
+
+    def broken(_backend, _model):
+        raise ModuleNotFoundError("No module named 'openai'")
+
+    monkeypatch.setattr(llm_judge, "_get_chat", broken)
+    with pytest.raises(ModuleNotFoundError):
+        llm_judge.check_judge("novita", "m")
+
+
+def test_release_judge_unloads_ollama_only_and_never_raises(monkeypatch):
+    import src._vendor.llm_judge as llm_judge
+
+    calls = []
+    monkeypatch.setattr(llm_judge, "_ollama_post", lambda path, body, timeout: calls.append((path, body)))
+    llm_judge.release_judge("novita", "m")
+    llm_judge.release_judge("ollama", "qwen3.8:27b")
+    assert calls == [("/api/generate", {"model": "qwen3.8:27b", "keep_alive": 0})]
+
+    def down(*_a):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(llm_judge, "_ollama_post", down)
+    llm_judge.release_judge("ollama", "qwen3.8:27b")

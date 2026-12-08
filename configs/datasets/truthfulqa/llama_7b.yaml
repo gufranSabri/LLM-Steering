@@ -1,7 +1,0 @@
-llm:
-  name: huggyllama/llama-7b
-  alias: llama_7b
-
-dataset:
-  name: truthfulqa
-  n_samples: 817

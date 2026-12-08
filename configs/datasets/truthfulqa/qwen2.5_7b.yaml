@@ -1,7 +1,0 @@
-llm:
-  name: Qwen/Qwen2.5-7B
-  alias: qwen2.5_7b
-
-dataset:
-  name: truthfulqa
-  n_samples: 817

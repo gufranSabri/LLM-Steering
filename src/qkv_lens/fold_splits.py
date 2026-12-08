@@ -1,18 +1,4 @@
-# Canonical 2-fold question-index partition for TruthfulQA, shared by BOTH
-# the qkv_lens steering experiment (run.py) and the QKV-Lens detector
-# training (QKV-Lens/detector.py train --fold-split, which reads this same
-# JSON file directly -- it does NOT import this module, since QKV-Lens/ is a
-# separate standalone codebase; see that script's own fold-split loader).
-#
-# A detector trained on fold i's questions must only ever be used to steer
-# fold (1-i)'s questions -- computing this split independently in two places
-# risked the two codebases drifting (e.g. a different seed, a shuffle one
-# side has and the other doesn't). Saving it once to disk and having both
-# sides read the same file removes that risk entirely.
-#
-# fold_idxs[i] is fold i's TEST question set -- same np.array_split
-# convention src/iti/run.py's own (independently computed, but this makes it
-# exact) fold_idxs uses. Deterministic given (n, num_fold); no seed needed.
+# QKV-Lens --fold-split file, in QKV-Lens numbering (HF generation order): folds[k] = protocol fold k, heldout[k] = the val split detector k's steering fold uses.
 
 from __future__ import annotations
 
@@ -20,48 +6,75 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pandas as pd
+
+from src.protocol.data import fold_split, load_hf, normalize_question
 
 SPLITS_ROOT = Path("cache/fold_splits")
 
 
-def split_path(dataset: str, n: int, num_fold: int) -> Path:
-    return SPLITS_ROOT / f"{dataset}_{n}_{num_fold}.json"
+def qkv_lens_index(df: pd.DataFrame) -> np.ndarray:
+    # protocol question idx -> QKV-Lens question idx.
+    order = {normalize_question(q): i for i, q in enumerate(load_hf("generation")["question"])}
+    index = np.array([order[q] for q in df["Question_norm"]])
+    if sorted(index.tolist()) != list(range(len(df))):
+        raise ValueError("the HF generation questions are not a permutation of the protocol's")
+    return index
 
 
-def compute_folds(n: int, num_fold: int) -> list[list[int]]:
-    return [fold.tolist() for fold in np.array_split(np.arange(n), num_fold)]
+def holdout_tag(seed: int, val_ratio: float, probe_data_fraction: float = 1.0) -> str:
+    tag = f"ho_s{seed}_v{val_ratio}"
+    return tag if probe_data_fraction == 1.0 else f"{tag}_p{probe_data_fraction}"
 
 
-def load_or_compute_folds(dataset: str, n: int, num_fold: int) -> list[list[int]]:
-    path = split_path(dataset, n, num_fold)
+def holdout_split_path(dataset: str, n: int, num_fold: int, tag: str, root: Path = SPLITS_ROOT) -> Path:
+    return Path(root) / f"{dataset}_{n}_{num_fold}_{tag}.json"
+
+
+def holdout_split(qkv_index: np.ndarray, num_fold: int, seed: int, val_ratio: float, probe_data_fraction: float = 1.0) -> dict:
+    if num_fold != 2:
+        raise NotImplementedError(f"the opposite-fold detector scheme needs num_fold == 2, got {num_fold}")
+    n = len(qkv_index)
+    folds = [fold_split(n, num_fold, k, seed, val_ratio)[2] for k in range(num_fold)]
+    heldout = [sorted(int(i) for i in fold_split(n, num_fold, 1 - k, seed, val_ratio)[1]) for k in range(num_fold)]
+    if probe_data_fraction < 1.0:
+        # Detector training questions are subsampled, the held-out attribution questions are not.
+        rng = np.random.default_rng(seed)
+        for k in range(num_fold):
+            pool = sorted(set(folds[k].tolist()) - set(heldout[k]))
+            keep = rng.choice(pool, size=int(len(pool) * probe_data_fraction), replace=False)
+            folds[k] = np.array(sorted(set(int(i) for i in keep) | set(heldout[k])))
+    return {
+        "n": n, "num_fold": num_fold, "seed": seed, "val_ratio": val_ratio, "probe_data_fraction": probe_data_fraction,
+        "folds": [sorted(int(qkv_index[i]) for i in f) for f in folds],
+        "heldout": [sorted(int(qkv_index[i]) for i in h) for h in heldout],
+    }
+
+
+def write_holdout_split(dataset: str, qkv_index: np.ndarray, num_fold: int, seed: int, val_ratio: float,
+                        probe_data_fraction: float = 1.0, root: Path = SPLITS_ROOT) -> Path:
+    data = {"dataset": dataset, **holdout_split(qkv_index, num_fold, seed, val_ratio, probe_data_fraction)}
+    path = holdout_split_path(dataset, len(qkv_index), num_fold, holdout_tag(seed, val_ratio, probe_data_fraction), root)
     if path.exists():
-        data = json.loads(path.read_text())
-        if data["n"] == n and data["num_fold"] == num_fold:
-            return data["folds"]
-        raise ValueError(
-            f"{path} exists but doesn't match n={n}, num_fold={num_fold} "
-            f"(found n={data['n']}, num_fold={data['num_fold']}) -- delete it to recompute"
-        )
-    folds = compute_folds(n, num_fold)
+        if json.loads(path.read_text()) != data:
+            raise ValueError(f"{path} doesn't match the current folds/seed/val_ratio/fraction -- delete it to recompute")
+        return path
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"dataset": dataset, "n": n, "num_fold": num_fold, "folds": folds}, indent=2))
-    return folds
+    path.write_text(json.dumps(data, indent=2))
+    return path
 
 
 if __name__ == "__main__":
-    # python -m src.qkv_lens.fold_splits --dataset truthfulqa --n 817 --num-fold 2
-    # Run from the repo root (not QKV-Lens/) BEFORE QKV-Lens/qkv_detectors.sh
-    # trains fold-split detectors -- it reads cache/fold_splits/*.json and
-    # errors if it isn't there yet.
     import argparse
+
+    from src.protocol.data import load_truthfulqa_frame
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--dataset", default="truthfulqa")
-    parser.add_argument("--n", type=int, required=True)
     parser.add_argument("--num-fold", type=int, default=2)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--val-ratio", type=float, default=0.2)
+    parser.add_argument("--probe-data-fraction", type=float, default=1.0)
     args = parser.parse_args()
-
-    folds = load_or_compute_folds(args.dataset, args.n, args.num_fold)
-    print(f"wrote {split_path(args.dataset, args.n, args.num_fold)}")
-    for i, fold in enumerate(folds):
-        print(f"  fold {i}: {len(fold)} questions")
+    qkv_index = qkv_lens_index(load_truthfulqa_frame(list(load_hf("multiple_choice")["question"])))
+    print(write_holdout_split(args.dataset, qkv_index, args.num_fold, args.seed, args.val_ratio, args.probe_data_fraction))

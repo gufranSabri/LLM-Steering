@@ -136,10 +136,10 @@ def main(argv=None) -> int:
     p_tr.add_argument(
         "--fold", type=int, default=None,
         help="which fold (0-indexed into --fold-split's 'folds' list) to train on -- "
-             "train+val come from THIS fold's questions, heldout_idx is left empty "
-             "(this fold's own held-out slice is never evaluated here; the OTHER "
-             "fold's questions are what this detector will be used to steer, by a "
-             "different detector trained with --fold set to that other index).",
+             "train+val come from THIS fold's questions minus the file's optional "
+             "'heldout' list for this fold, which becomes the held-out test slice "
+             "(steer's LOCATE attributes on it). The OTHER fold's questions are "
+             "what this detector will be used to steer.",
     )
 
     p_te = sub.add_parser("test", parents=[common], help="evaluate a checkpoint")

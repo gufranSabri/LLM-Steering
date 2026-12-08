@@ -1,7 +1,0 @@
-llm:
-  name: meta-llama/Llama-3.1-8B
-  alias: llama3.1_8b
-
-dataset:
-  name: truthfulqa
-  n_samples: 817

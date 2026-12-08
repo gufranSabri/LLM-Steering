@@ -1,0 +1,3 @@
+llm:
+  name: Qwen/Qwen2.5-7B-Instruct
+  alias: qwen2.5_7b_instruct
