@@ -21,11 +21,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG = REPO_ROOT / "configs" / "default.yaml"
 
 VALID_SCHEMES = ("exact_match", "bleurt", "llm_judge", "ollama_judge")
-VALID_SOURCES = ("qkv", "q", "hidden-states", "hidden-states-normed")
+VALID_SOURCES = ("qkv", "q", "o", "hidden-states", "hidden-states-normed")
 VALID_COLLAPSE_AXES = ("M", "L", "channels")
 VALID_TOKEN_ROWS = ("generated", "prompt", "all")
 DEFAULT_VARIANT = "default"
-SOURCE_TAGS = {"qkv": "qkv", "q": "q", "hidden-states": "hs", "hidden-states-normed": "hsn"}
+SOURCE_TAGS = {"qkv": "qkv", "q": "q", "o": "o", "hidden-states": "hs", "hidden-states-normed": "hsn"}
 # What `extract --variants all` saves on top of the config's own variant.
 ALL_VARIANTS = (
     "qkv_M8", "qkv_M16", "qkv_M64", "qkv_M128",
@@ -44,8 +44,10 @@ ALL_VARIANTS = (
 # D_kv=512, 512 % 28 != 0, while num_kv_heads=4 divides both D_q=3584 and
 # D_kv=512).
 #
-# source="q": no K/V in the field, so no GQA constraint -- always num_heads,
-# giving true per-query-head attribution resolution.
+# source="q" (q_proj output) and "o" (o_proj input, the per-head attention
+# outputs): no K/V in the field, so no GQA constraint -- always num_heads,
+# one segment per query head. extract.n_segments=null gives exactly that for
+# any model (run_extraction); CANONICAL_N_SEGMENTS_Q only names explicit-M variants.
 CANONICAL_N_SEGMENTS: dict[str, int] = {
     "llama2_7b": 32,               # = num_heads (no GQA)
     "llama3.1_8b_instruct": 32,    # = num_heads (no GQA)
@@ -178,7 +180,7 @@ class Config:
         parts = [SOURCE_TAGS[e.source]]
         if e.pool != "mean":
             parts.append(e.pool)
-        canonical = (CANONICAL_N_SEGMENTS_Q if e.source == "q" else CANONICAL_N_SEGMENTS).get(llm_alias or self.llm.alias)
+        canonical = (CANONICAL_N_SEGMENTS_Q if e.source in ("q", "o") else CANONICAL_N_SEGMENTS).get(llm_alias or self.llm.alias)
         if e.n_segments is not None and e.n_segments != canonical:
             parts.append(f"M{e.n_segments}")
         name = "_".join(parts)
@@ -194,7 +196,7 @@ class Config:
             if tokens[0] not in tags:
                 raise ValueError(f"variant {name!r} must start with one of {sorted(tags)}")
             source = tags[tokens[0]]
-            n_segments = (CANONICAL_N_SEGMENTS_Q if source == "q" else CANONICAL_N_SEGMENTS).get(self.llm.alias)
+            n_segments = (CANONICAL_N_SEGMENTS_Q if source in ("q", "o") else CANONICAL_N_SEGMENTS).get(self.llm.alias)
             for tok in tokens[1:]:
                 if tok in POOL_MODES:
                     pool = tok

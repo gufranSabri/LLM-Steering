@@ -48,9 +48,8 @@ import torch
 from src.config import Config
 from src.extract.datasets import load_examples
 from src.extract.hallushift_features import build_hallushift_row
-from src.extract.qkv_hooks import VIEWS, capture_all, left_pad_batch, read_geometry
+from src.extract.qkv_hooks import VIEWS, capture_all, capture_teacher_forced, left_pad_batch, read_geometry
 from src.extract.tensor_ops import (
-    PROJECTIONS,
     build_feature_field,
     build_hidden_states_field,
     pool_layer_axis,
@@ -62,6 +61,8 @@ from src.utils.progress import progress
 logger = get_logger(__name__)
 
 DTYPES = {"float16": torch.float16, "float32": torch.float32, "bfloat16": torch.bfloat16}
+# Views each projection-field source reads; "o" is o_proj's input (per-head attention outputs).
+SOURCE_VIEWS = {"qkv": VIEWS, "q": ("Q",), "o": ("O",)}
 
 # "haloscope" is accepted by --methods but handled by its own separate script.
 KNOWN_METHODS = ("qkv-lens", "hallushift", "haloscope")
@@ -317,6 +318,11 @@ def run_extraction(
 
     examples = load_examples(cfg)
     logger.info("loaded %d examples for %s", len(examples), cfg.dataset.name)
+    teacher_forced = any(ex.answer is not None for ex in examples)
+    if teacher_forced and want_hallushift:
+        raise ValueError(f"{cfg.dataset.name} is teacher-forced (no generation), so it cannot feed hallushift")
+    if teacher_forced and any(c.extract.source not in ("q", "o") for c in variant_cfgs.values()):
+        raise ValueError(f"{cfg.dataset.name} is teacher-forced: only the per-head sources q and o are supported")
 
     # Chunking mirrors ACT-ViT: 1-indexed blocks of 1000.
     if chunk is not None:
@@ -401,10 +407,11 @@ def run_extraction(
         specs: dict[str, tuple[str, str, int]] = {}
         for name, c in variant_cfgs.items():
             source, pool = c.extract.source, c.extract.pool
-            n_segments = c.extract.n_segments or geom.n_layers
-            if source in ("qkv", "q"):
+            # null M: one segment per query head for the per-head sources, else the layer count.
+            n_segments = c.extract.n_segments or (geom.n_heads if source in ("q", "o") else geom.n_layers)
+            if source in SOURCE_VIEWS:
                 try:
-                    geom.check_n_segments(n_segments, views=("Q",) if source == "q" else VIEWS)
+                    geom.check_n_segments(n_segments, views=SOURCE_VIEWS[source])
                 except ValueError as e:
                     raise ValueError(f"variant {name}: {e}") from e
             elif geom.hidden_size % n_segments != 0:
@@ -413,7 +420,7 @@ def run_extraction(
                     f"divide hidden_size={geom.hidden_size}"
                 )
             specs[name] = (source, pool, n_segments)
-            projections = ["Q"] if source == "q" else list(PROJECTIONS) if source == "qkv" else ["H"]
+            projections = list(SOURCE_VIEWS.get(source, ("H",)))
             logger.info(
                 "variant %-10s %s, %s pool, field %d layers x %d segments x %d channel(s)",
                 name, source, pool, n_rows, n_segments, len(projections),
@@ -436,10 +443,9 @@ def run_extraction(
             )
         want_hidden = any(source == "hidden-states" for source, _, _ in specs.values())
         want_normed = any(source == "hidden-states-normed" for source, _, _ in specs.values())
-        # Union of views any requested variant needs; "q" only needs Q, "qkv"
-        # needs all three -- hidden-states variants need neither (want_hidden/
-        # want_normed captured separately below).
-        capture_views = ("Q",) if all(source != "qkv" for source, _, _ in specs.values()) else VIEWS
+        # Union of views any requested variant needs -- hidden-states variants need none (want_hidden/
+        # want_normed captured separately below), so Q stands in for them.
+        capture_views = tuple(dict.fromkeys(v for source, _, _ in specs.values() for v in SOURCE_VIEWS.get(source, ()))) or ("Q",)
 
         if want_hallushift:
             hs_dir.mkdir(parents=True, exist_ok=True)
@@ -470,20 +476,24 @@ def run_extraction(
         for batch in progress(
             batches, desc=f"extract {cfg.dataset.name}/{cfg.llm.alias}", ncols=100
         ):
-            prompt_ids = [build_prompt_ids(ex.prompt, tokenizer, device) for ex in batch]
-            input_ids, attention_mask = left_pad_batch(prompt_ids, pad_id, device)
-
-            batch_out = capture_all(
-                model,
-                input_ids,
-                max_new_tokens=cfg.dataset.max_new_tokens,
-                eos_token_id=stop_ids,
-                attention_mask=attention_mask,
-                capture_generate_outputs=want_hallushift,
-                capture_hidden_states=want_hidden,
-                capture_normed_hidden_states=want_normed,
-                capture_views=capture_views,
-            )
+            if teacher_forced:
+                if want_hidden or want_normed:
+                    raise ValueError("teacher-forced extraction only supports the qkv and q sources")
+                batch_out = [capture_teacher_forced(model, tokenizer, ex.prompt, ex.answer, capture_views) for ex in batch]
+            else:
+                prompt_ids = [build_prompt_ids(ex.prompt, tokenizer, device) for ex in batch]
+                input_ids, attention_mask = left_pad_batch(prompt_ids, pad_id, device)
+                batch_out = capture_all(
+                    model,
+                    input_ids,
+                    max_new_tokens=cfg.dataset.max_new_tokens,
+                    eos_token_id=stop_ids,
+                    attention_mask=attention_mask,
+                    capture_generate_outputs=want_hallushift,
+                    capture_hidden_states=want_hidden,
+                    capture_normed_hidden_states=want_normed,
+                    capture_views=capture_views,
+                )
 
             for ex, row_out in zip(batch, batch_out):
                 n_done += 1
@@ -501,7 +511,7 @@ def run_extraction(
                 # Cut before anything else, by token count, so field[t + 1],
                 # response's t-th token, and hallushift's per-token features
                 # stay in exact correspondence. Row 0 (the prompt) is never cut.
-                kept_ids, response = truncate_runon(gen_ids, tokenizer)
+                kept_ids, response = (gen_ids, ex.answer.strip()) if teacher_forced else truncate_runon(gen_ids, tokenizer)
                 n_keep = kept_ids.shape[0]
                 if n_keep < gen_ids.shape[0]:
                     activations = {v: t[: 1 + n_keep] for v, t in activations.items()}
@@ -514,7 +524,7 @@ def run_extraction(
                 # compute+disk); response text stays whole for labeling.
                 if (
                     cfg.extract.max_tokens
-                    and activations["Q"].shape[0] - 1 > cfg.extract.max_tokens
+                    and next(iter(activations.values())).shape[0] - 1 > cfg.extract.max_tokens
                 ):
                     activations = {
                         v: t[: 1 + cfg.extract.max_tokens] for v, t in activations.items()
@@ -527,8 +537,8 @@ def run_extraction(
                 for name, (source, pool, n_segments) in specs.items():
                     if source == "qkv":
                         field = build_feature_field(activations, n_segments=n_segments, pool=pool)
-                    elif source == "q":
-                        field = build_hidden_states_field(activations["Q"], n_segments=n_segments, pool=pool)
+                    elif source in ("q", "o"):
+                        field = build_hidden_states_field(activations[source.upper()], n_segments=n_segments, pool=pool)
                     else:
                         field = build_hidden_states_field(
                             activations["H" if source == "hidden-states" else "HN"],
@@ -568,13 +578,18 @@ def run_extraction(
         logger.warning("no new examples extracted")
         return
 
+    by_idx = {ex.idx: ex for ex in examples}
     for rec in records:
-        rec["score"], rec["label"] = None, -1
+        ex = by_idx[rec["idx"]]
+        rec["score"], rec["label"] = None, -1 if ex.label is None else ex.label
+        if ex.question_idx is not None:
+            rec["question_idx"] = ex.question_idx
     for root in roots.values():
         write_manifest(root, records, chunk)
     logger.info(
-        "done: %d example(s) x %d variant(s), unlabeled -- run `detector.py label` next",
+        "done: %d example(s) x %d variant(s), %s",
         len(records), len(roots),
+        "labeled by the dataset" if teacher_forced else "unlabeled -- run `detector.py label` next",
     )
 
 
@@ -593,7 +608,7 @@ def write_manifest(root: Path, new_records: list[dict], chunk: int | None) -> No
                     merged[rec["idx"]] = rec
 
     for rec in new_records:
-        slim = {k: rec[k] for k in ("idx", "dir", "n_tokens", "score", "label")}
+        slim = {k: rec[k] for k in ("idx", "question_idx", "dir", "n_tokens", "score", "label") if k in rec}
         merged[rec["idx"]] = slim
 
     _atomic_write_text(path, "".join(json.dumps(merged[idx]) + "\n" for idx in sorted(merged)))

@@ -7,7 +7,7 @@ set -euo pipefail
 
 export PYTHONPATH="$PWD:${PYTHONPATH:-}"
 
-METHOD=${1:?usage: bash scripts/run.sh <iti|real_iti|real_lofit|qkv_lens> <run_name> [extra main.py args...]}
+METHOD=${1:?usage: bash scripts/run.sh <iti|real_iti|real_lofit|qkv_lens|qkv_real> <run_name> [extra main.py args...]}
 RUN_NAME=${2:?usage: bash scripts/run.sh <method> <run_name> [extra main.py args...]}
 shift 2
 

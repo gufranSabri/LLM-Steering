@@ -105,8 +105,8 @@ def log_run_header(cfg: Config, run_dir, device, dataset_name: str) -> None:
     keep = cfg.model.keep_channels
     if cfg.extract.source == "qkv":
         names = [p for p in PROJECTIONS if keep is None or p in keep]
-    elif cfg.extract.source == "q":
-        names = ["Q"]
+    elif cfg.extract.source in ("q", "o"):
+        names = [cfg.extract.source.upper()]
     else:
         names = ["H"]
     logger.info("input        : 1 field per token x %d channel(s) (%s), (L, M) spatial -> temporal encoder",

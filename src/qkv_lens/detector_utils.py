@@ -15,29 +15,22 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-# On-disk channel order of a "qkv" field (keep_channels indexes into it); "q" and hidden-state fields have the single channel "H".
-PROJECTIONS = ("Q", "K", "V")
-HIDDEN_LIKE_CHANNELS = ("H",)
+# Per-head sources a detector reads: o = o_proj input (the per-head attention outputs), q = q_proj output.
+# Both are single-channel fields, stored under QKV-Lens's channel name "H".
+SOURCES = ("o", "q")
+CHANNELS = ("H",)
+# Must match QKV-Lens/src/config.py's CANONICAL_N_SEGMENTS_Q, which names both the q and o variants.
+_CANONICAL_N_SEGMENTS = {"llama2_7b": 32, "llama3.1_8b_instruct": 32, "qwen2.5_7b": 28, "qwen2.5_7b_instruct": 28}
 
 
-def channel_names_for_source(source: str) -> tuple[str, ...]:
-    return PROJECTIONS if source == "qkv" else HIDDEN_LIKE_CHANNELS
-
-
-_SOURCE_TAGS = {"qkv": "qkv", "q": "q", "hidden-states": "hs", "hidden-states-normed": "hsn"}
-# Must match QKV-Lens/src/config.py's CANONICAL_N_SEGMENTS / CANONICAL_N_SEGMENTS_Q.
-_CANONICAL_N_SEGMENTS = {"qkv": 4, "q": 28}
-
-
-def variant_dir_name(source: str, pool: str, n_segments: int, model_alias: str) -> str:
-    # QKV-Lens/src/config.py Config.variant_name(): the extracted field's subdirectory under data_root.
-    parts = [_SOURCE_TAGS[source]]
+def variant_dir_name(source: str, pool: str, n_segments: int | None, model_alias: str) -> str:
+    # QKV-Lens Config.variant_name() for q/o; n_segments is the config value, null meaning one segment per head.
+    parts = [source]
     if pool != "mean":
         parts.append(pool)
-    if n_segments != _CANONICAL_N_SEGMENTS.get(source):
+    if n_segments is not None and n_segments != _CANONICAL_N_SEGMENTS.get(model_alias):
         parts.append(f"M{n_segments}")
-    name = "_".join(parts)
-    return "default" if name == "qkv" else name
+    return "_".join(parts)
 
 
 DETECTORS_ROOT = Path(os.environ.get("QKV_LENS_DETECTORS_ROOT", "detectors"))
@@ -161,26 +154,35 @@ class QKVHalluDetector(nn.Module):
 class LoadedDetector:
     model: QKVHalluDetector
     stats: dict
-    keep_channels: list[str] | None
     n_segments: int
     geometry: dict
     device: torch.device
     source: str
 
 
-def detector_run_name(model_alias: str, dataset_name: str, fold_i: int | None, holdout: str | None = None) -> str:
-    base = f"{model_alias}_{dataset_name}"
-    if fold_i is None:
-        return base
-    return f"{base}_fold{fold_i}" if holdout is None else f"{base}_fold{fold_i}_{holdout}"
+def question_of(record: dict) -> int:
+    # QKV-Lens/src/utils/splits.py question_of: a teacher-forced dataset holds several answers per question.
+    return record.get("question_idx", record["idx"])
+
+
+def detector_run_name(model_alias: str, dataset_name: str, source: str, fold_i: int, holdout: str) -> str:
+    return f"{model_alias}_{dataset_name}_{source}_fold{fold_i}_{holdout}"
+
+
+def detector_data_root(detector: "LoadedDetector", model_alias: str, dataset_name: str) -> Path:
+    # The extracted field this detector trained on (QKV-Lens Config.dataset_dir_for).
+    geom = detector.geometry
+    return DATA_ROOT / dataset_name / model_alias / variant_dir_name(detector.source, geom.get("pool", "mean"), geom.get("n_segments"), model_alias)
 
 
 QKV_LENS_ROOT = Path(os.environ.get("QKV_LENS_TRAINING_ROOT", "QKV-Lens"))
 
 
-def ensure_detector_trained(model_alias: str, dataset_name: str, fold_i: int, holdout: str, fold_split: Path) -> None:
-    # Trains detector fold_i via QKV-Lens/detector.py (a subprocess, never imported) on fold_split's folds[fold_i] minus heldout[fold_i].
-    qkv_run_name = detector_run_name(model_alias, dataset_name, fold_i, holdout)
+def ensure_detector_trained(model_alias: str, dataset_name: str, source: str, fold_i: int, holdout: str, fold_split: Path) -> None:
+    # Extracts (if missing), trains and tests the source detector fold_i via QKV-Lens/detector.py subprocesses, on fold_split's folds[fold_i] minus heldout[fold_i].
+    if source not in SOURCES:
+        raise ValueError(f"detector source must be one of {SOURCES}, got {source!r}")
+    qkv_run_name = detector_run_name(model_alias, dataset_name, source, fold_i, holdout)
     run_dir = DETECTORS_ROOT / qkv_run_name
     if (run_dir / "best.pt").exists():
         return
@@ -194,15 +196,17 @@ def ensure_detector_trained(model_alias: str, dataset_name: str, fold_i: int, ho
             f"model_alias={model_alias!r}. Train manually or add that config."
         )
 
+    base_cmd = [sys.executable, "detector.py", "--config", str(config.resolve()), "--set", f"extract.source={source}"]
+    subprocess.run([*base_cmd, "extract"], cwd=QKV_LENS_ROOT, check=True)
     train_cmd = [
-        sys.executable, "detector.py", "--config", str(config.resolve()), "train",
+        *base_cmd, "train",
         "--run-name", qkv_run_name, "--fold-split", str(fold_split), "--fold", str(fold_i),
     ]
     subprocess.run(train_cmd, cwd=QKV_LENS_ROOT, check=True)
 
     other_fold = 1 - fold_i
     test_cmd = [
-        sys.executable, "detector.py", "--config", str(config.resolve()), "test",
+        *base_cmd, "test",
         "--checkpoint", f"runs/{qkv_run_name}/best.pt", "--dataset", dataset_name,
         "--fold-split", str(fold_split), "--fold", str(other_fold),
     ]
@@ -218,10 +222,10 @@ def ensure_detector_trained(model_alias: str, dataset_name: str, fold_i: int, ho
     print(f"qkv_lens: trained and promoted detector to {run_dir}")
 
 
-def detector_fingerprint(model_alias: str, dataset_name: str, fold_i: int, holdout: str) -> str:
+def detector_fingerprint(model_alias: str, dataset_name: str, source: str, fold_i: int, holdout: str) -> str:
     # Content hash of the checkpoint, so caches keyed on it go stale when a detector is retrained under the same name.
     digest = hashlib.sha256()
-    with open(DETECTORS_ROOT / detector_run_name(model_alias, dataset_name, fold_i, holdout) / "best.pt", "rb") as f:
+    with open(DETECTORS_ROOT / detector_run_name(model_alias, dataset_name, source, fold_i, holdout) / "best.pt", "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             digest.update(chunk)
     return digest.hexdigest()[:16]
@@ -236,8 +240,10 @@ def load_detector_from_dir(run_dir: Path, device: torch.device | None = None) ->
         raise FileNotFoundError(f"no trained detector at {ckpt_path}")
 
     ckpt = torch.load(ckpt_path, map_location=device, weights_only=False)
-    config_path = run_dir / "config.json"
-    cfg_dict = json.loads(config_path.read_text())
+    cfg_dict = json.loads((run_dir / "config.json").read_text())
+    source = cfg_dict["extract"]["source"]
+    if source not in SOURCES or cfg_dict["model"]["keep_channels"] is not None:
+        raise ValueError(f"{run_dir} is a {source!r} detector; qkv_lens only reads per-head {SOURCES} fields")
 
     field_shape = ckpt["field_shape"]
     in_ch = ckpt["in_ch"]
@@ -248,20 +254,17 @@ def load_detector_from_dir(run_dir: Path, device: torch.device | None = None) ->
     return LoadedDetector(
         model=model,
         stats=ckpt["stats"],
-        keep_channels=cfg_dict["model"]["keep_channels"],
         n_segments=field_shape[1],
-        geometry=cfg_dict.get("extract", {}),
+        geometry=cfg_dict["extract"],
         device=device,
-        source=cfg_dict.get("extract", {}).get("source", "qkv"),
+        source=source,
     )
 
 
-def load_detector(
-    model_alias: str, dataset_name: str = "truthfulqa",
-    fold_i: int | None = None, device: torch.device | None = None, holdout: str | None = None,
-) -> LoadedDetector:
+def load_detector(model_alias: str, dataset_name: str, source: str, fold_i: int, holdout: str,
+                  device: torch.device | None = None) -> LoadedDetector:
     # fold_i is the fold the detector trained on; steering fold i uses detector 1-i.
-    run_dir = DETECTORS_ROOT / detector_run_name(model_alias, dataset_name, fold_i, holdout)
+    run_dir = DETECTORS_ROOT / detector_run_name(model_alias, dataset_name, source, fold_i, holdout)
     if not (run_dir / "best.pt").exists():
         raise FileNotFoundError(
             f"no trained detector at {run_dir / 'best.pt'}. Train it first via "
@@ -272,11 +275,10 @@ def load_detector(
     return load_detector_from_dir(run_dir, device=device)
 
 
-def _normalize(field: torch.Tensor, stats: dict, channel_names: tuple[str, ...]) -> torch.Tensor:
-    # field: (T, L, M, C) with every on-disk channel; keep_channels filtering happens after.
-    n = len(channel_names)
-    mean = torch.tensor([stats[p]["mean"] for p in channel_names], dtype=field.dtype).view(1, 1, 1, n)
-    std = torch.tensor([stats[p]["std"] for p in channel_names], dtype=field.dtype).view(1, 1, 1, n)
+def _normalize(field: torch.Tensor, stats: dict) -> torch.Tensor:
+    # field: (T, L, M, 1), standardised with the detector's training stats.
+    mean = torch.tensor([stats[c]["mean"] for c in CHANNELS], dtype=field.dtype).view(1, 1, 1, len(CHANNELS))
+    std = torch.tensor([stats[c]["std"] for c in CHANNELS], dtype=field.dtype).view(1, 1, 1, len(CHANNELS))
     return (field - mean) / std.clamp(min=1e-6)
 
 
@@ -285,11 +287,7 @@ def load_examples(
     question_idxs, seed: int = 42,
 ) -> list[tuple[torch.Tensor, torch.Tensor, int]]:
     # Up to n_examples normalized (images (T, C, L, M), mask, label) from the detector's own extracted field, among question_idxs (QKV-Lens numbering).
-    geom = detector.geometry
-    variant = variant_dir_name(
-        detector.source, geom.get("pool", "mean"), geom.get("n_segments") or detector.n_segments, model_alias,
-    )
-    root = DATA_ROOT / dataset_name / model_alias / variant
+    root = detector_data_root(detector, model_alias, dataset_name)
     manifest_path = root / "manifest.jsonl"
     if not manifest_path.exists():
         raise FileNotFoundError(
@@ -305,16 +303,10 @@ def load_examples(
     records = [r for r in records if r.get("label", -1) in (0, 1) and r.get("n_tokens", 0) > 0]
 
     allowed = {int(i) for i in question_idxs}
-    held_out = [r for r in records if r["idx"] in allowed]
+    held_out = [r for r in records if question_of(r) in allowed]
 
     rng = np.random.default_rng(seed)
     chosen = rng.choice(len(held_out), size=min(n_examples, len(held_out)), replace=False)
-
-    channel_names = channel_names_for_source(detector.source)
-    keep_idx = (
-        None if detector.keep_channels is None
-        else [i for i, p in enumerate(channel_names) if p in detector.keep_channels]
-    )
 
     out = []
     for i in chosen:
@@ -322,9 +314,7 @@ def load_examples(
         arr = np.load(root / rec["dir"] / "tokens.npy")
         field = torch.from_numpy(np.ascontiguousarray(arr)).float()
         field = field[1:]  # drops the prompt row
-        field = _normalize(field, detector.stats, channel_names)
-        if keep_idx is not None:
-            field = field[..., keep_idx]
+        field = _normalize(field, detector.stats)
         images = field.permute(0, 3, 1, 2).contiguous()
         mask = torch.ones(images.shape[0], dtype=torch.bool)
         out.append((images, mask, int(rec["label"])))

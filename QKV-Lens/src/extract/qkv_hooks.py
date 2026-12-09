@@ -20,12 +20,14 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from functools import partial
 
 import torch
 import torch.nn as nn
 
 VIEWS = ("Q", "K", "V")
-_PROJ_FOR_VIEW = {"Q": "q_proj", "K": "k_proj", "V": "v_proj"}
+# "O" is o_proj's INPUT: the concatenated per-head attention outputs, read (and steered) before o_proj mixes the heads.
+_PROJ_FOR_VIEW = {"Q": "q_proj", "K": "k_proj", "V": "v_proj", "O": "o_proj"}
 
 
 @dataclass
@@ -45,7 +47,7 @@ class ModelGeometry:
         return self.n_kv_heads * self.head_dim
 
     def feature_dim(self, view: str) -> int:
-        return self.d_q if view == "Q" else self.d_kv
+        return self.d_q if view in ("Q", "O") else self.d_kv
 
     def __str__(self) -> str:
         return (
@@ -128,10 +130,18 @@ def get_decoder_layers(model) -> nn.ModuleList:
 def get_projection(model, layer_idx: int, view: str) -> nn.Module:
     # Shared by the read path (hooks below) and the future steering write
     # path, so both address the identical module.
-    if view not in VIEWS:
-        raise ValueError(f"unknown view {view!r}; valid views are {VIEWS}")
+    if view not in _PROJ_FOR_VIEW:
+        raise ValueError(f"unknown view {view!r}; valid views are {tuple(_PROJ_FOR_VIEW)}")
     layers = get_decoder_layers(model)
     return getattr(layers[layer_idx].self_attn, _PROJ_FOR_VIEW[view])
+
+
+def register_view_hook(model, layer_idx: int, view: str, record):
+    # Calls record(tensor (B, seq, D)) on every forward: the projection's output for Q/K/V, o_proj's input for O.
+    module = get_projection(model, layer_idx, view)
+    if view == "O":
+        return module.register_forward_pre_hook(lambda _module, inputs: record(inputs[0]))
+    return module.register_forward_hook(lambda _module, _inputs, output: record(output))
 
 
 @dataclass
@@ -230,11 +240,6 @@ def qkv_hooks(model, batch_size: int = 1, capture_normed_inputs: bool = False, c
     capture = QKVCapture(n_layers=geom.n_layers, views=views, batch_size=batch_size)
     handles = []
 
-    def make_hook(view: str, layer_idx: int):
-        def hook(_module, _inputs, output):
-            capture.record(view, layer_idx, output)
-        return hook
-
     def make_pre_hook(layer_idx: int):
         def hook(_module, inputs):
             capture.record("N", layer_idx, inputs[0])
@@ -243,8 +248,7 @@ def qkv_hooks(model, batch_size: int = 1, capture_normed_inputs: bool = False, c
     try:
         for layer_idx in range(geom.n_layers):
             for view in capture_views:
-                proj = get_projection(model, layer_idx, view)
-                handles.append(proj.register_forward_hook(make_hook(view, layer_idx)))
+                handles.append(register_view_hook(model, layer_idx, view, partial(capture.record, view, layer_idx)))
             if capture_normed_inputs:
                 q_proj = get_projection(model, layer_idx, "Q")
                 handles.append(q_proj.register_forward_pre_hook(make_pre_hook(layer_idx)))
@@ -484,3 +488,34 @@ def capture_all(
                 )
             )
     return results
+
+
+@torch.no_grad()
+def capture_teacher_forced(
+    model, tokenizer, prompt: str, answer: str, capture_views: tuple[str, ...] = VIEWS,
+) -> tuple[dict[str, torch.Tensor], torch.Tensor]:
+    # One forward over prompt + answer, shaped like a capture_all row: {view: (1 + T, L, D)}, row 0 the prompt's last
+    # position, row t + 1 answer token t; plus the answer's token ids. The start moves back one if the boundary tokens merge.
+    device = next(model.parameters()).device
+    prompt_ids = tokenizer(prompt, return_tensors="pt").input_ids[0]
+    ids = tokenizer(prompt + answer, return_tensors="pt").input_ids[0]
+    start = len(prompt_ids) - (0 if torch.equal(ids[: len(prompt_ids)], prompt_ids) else 1)
+    n_layers = len(get_decoder_layers(model))
+    captured = {view: [None] * n_layers for view in capture_views}
+
+    def make_record(view: str, layer_idx: int):
+        def record(tensor):
+            captured[view][layer_idx] = tensor[0].detach().to("cpu", torch.float32)
+        return record
+
+    handles = [
+        register_view_hook(model, layer_idx, view, make_record(view, layer_idx))
+        for layer_idx in range(n_layers) for view in capture_views
+    ]
+    try:
+        model(input_ids=ids[None].to(device))
+    finally:
+        for h in handles:
+            h.remove()
+    rows = {view: torch.stack(captured[view], dim=1)[start - 1 :] for view in capture_views}
+    return rows, ids[start:].to(device)

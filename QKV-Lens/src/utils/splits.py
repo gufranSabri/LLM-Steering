@@ -15,6 +15,11 @@ from src.utils.logger import get_logger
 logger = get_logger(__name__)
 
 
+def question_of(record: dict) -> int:
+    # A teacher-forced dataset has several records (answers) per question; the others have one, keyed by idx.
+    return record.get("question_idx", record["idx"])
+
+
 def make_fold_split(
     records: list[dict],
     fold_split_path: str | Path,
@@ -27,12 +32,9 @@ def make_fold_split(
     # "heldout" list per fold, those questions are excluded from train/val
     # and returned as heldout -- steer's LOCATE attributes on them.
     #
-    # records: full.records (QKVFieldDataset's filtered record list) --
-    # each record's "idx" is the ORIGINAL TruthfulQA question index, which
-    # is what fold_split_path's fold lists are keyed on. Returns (train,
-    # val, heldout) as POSITIONS into `records` (same convention
-    # make_split returns, so train.py's Subset(full, train_idx) etc. need
-    # no changes).
+    # fold_split_path's lists hold question indices (question_of); returns
+    # (train, val, heldout) as POSITIONS into `records`. The val slice is
+    # drawn by question, so no question's answers straddle train and val.
     data = json.loads(Path(fold_split_path).read_text())
     fold_question_idxs = set(data["folds"][fold])
     heldout_question_idxs = set(data["heldout"][fold]) if "heldout" in data else set()
@@ -40,18 +42,25 @@ def make_fold_split(
         raise ValueError(f"{fold_split_path}: heldout[{fold}] is not a subset of folds[{fold}]")
 
     fold_positions = [
-        i for i, r in enumerate(records) if r["idx"] in fold_question_idxs and r["idx"] not in heldout_question_idxs
+        i for i, r in enumerate(records)
+        if question_of(r) in fold_question_idxs and question_of(r) not in heldout_question_idxs
     ]
-    heldout_positions = [i for i, r in enumerate(records) if r["idx"] in heldout_question_idxs]
+    heldout_positions = [i for i, r in enumerate(records) if question_of(r) in heldout_question_idxs]
     if not fold_positions:
         raise ValueError(f"no records in {fold_split_path}'s fold {fold} matched this dataset's records")
 
-    y = np.asarray([records[i]["label"] for i in fold_positions])
+    labels_by_question: dict[int, set] = {}
+    for i in fold_positions:
+        labels_by_question.setdefault(question_of(records[i]), set()).add(records[i]["label"])
+    questions = sorted(labels_by_question)
+    # Stratified on the question's label (2 when its answers carry both).
+    y = np.asarray([min(ls) if len(ls) == 1 else 2 for ls in (labels_by_question[q] for q in questions)])
     stratify = y if len(np.unique(y)) > 1 else None
-    train_pos, val_pos = train_test_split(
-        fold_positions, test_size=val_fraction, random_state=seed, stratify=stratify
-    )
-    return sorted(train_pos), sorted(val_pos), heldout_positions
+    _, val_questions = train_test_split(questions, test_size=val_fraction, random_state=seed, stratify=stratify)
+    val_questions = set(val_questions)
+    train_pos = [i for i in fold_positions if question_of(records[i]) not in val_questions]
+    val_pos = [i for i in fold_positions if question_of(records[i]) in val_questions]
+    return train_pos, val_pos, heldout_positions
 
 
 def make_split(

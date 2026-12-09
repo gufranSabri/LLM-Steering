@@ -33,7 +33,7 @@ bash scripts/run.sh iti iti_qwen_instruct
 bash scripts/run.sh real_iti real_iti_qwen_instruct
 bash scripts/run.sh real_iti real_iti_qwen_instruct_released --set real_iti.head_sorted_dir=src/real_common/released_head_sorted
 bash scripts/run.sh real_lofit real_lofit_qwen_instruct
-bash scripts/run.sh qkv_lens qkv_lens_qwen_instruct
+bash scripts/run.sh qkv_lens qkv_lens_o_qwen_instruct --set qkv_lens.sources=o
 
 # REAL's release trains ITI's probes on 50% of the data:
 bash scripts/run.sh iti iti_qwen_instruct_p0.5 --set protocol.probe_data_fraction=0.5

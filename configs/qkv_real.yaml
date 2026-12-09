@@ -1,0 +1,20 @@
+qkv_real:
+  sites: o                # o | q | o,q: where heads are read and steered (o = o_proj input, q = q_proj output before RoPE); o,q ranks both in one pool
+  tokens: last            # last | all: the detector reads the answer's last token (as REAL) or every answer token as a sequence
+  prompt: bare            # bare | steer: "Q: {q} A: {choice}" (REAL) or the MC-scoring prompt (instruction + primer)
+  k: 8                    # PCA components per head
+  num_heads: 48           # heads steered, across all sites
+  selection: detector     # detector | random | run: top heads by detector AUROC, random heads in random_layers, or the heads of selection_run
+  selection_run: ""       # e.g. real_iti_qwen_instruct, for selection: run
+  random_layers: 8-19     # for selection: random
+  alphas: 5,10,15         # alpha sweep on the fold's val split
+  max_degenerate: 0.05    # alphas whose val generations degenerate more often than this are not chosen
+  score_ratio: 0.2        # share of the train split's questions held out to score heads
+  early_stop_ratio: 0.1   # share of the detector questions used for early stopping
+  hidden: 32
+  dropout: 0.1
+  lr: 0.001
+  weight_decay: 0.01
+  batch_size: 64
+  max_epochs: 40
+  patience: 6

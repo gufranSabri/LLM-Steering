@@ -33,8 +33,9 @@ BASELINE_VERSION = 1
 
 @dataclass
 class Steering:
-    heads: list[tuple[int, int]]
+    heads: list[tuple]
     steer: Steer
+    info: dict = field(default_factory=dict)
 
 
 @dataclass
@@ -118,6 +119,8 @@ def run_method(cfg: Config, run_name: str, prepare: Callable[[Context], list[Any
             "mc1_unsteered": float(np.nanmean(baseline["mc1"])), "mc2_unsteered": float(np.nanmean(baseline["mc2"])),
             "mc1_steered": float(np.nanmean(mc1)), "mc2_steered": float(np.nanmean(mc2)),
         }
+        if steering.info:
+            metrics["method_info"] = steering.info
         log.info(f"fold {fold.index}: MC1 {metrics['mc1_unsteered']:.4f}->{metrics['mc1_steered']:.4f} | "
                  f"MC2 {metrics['mc2_unsteered']:.4f}->{metrics['mc2_steered']:.4f}")
         fold_rows.append([

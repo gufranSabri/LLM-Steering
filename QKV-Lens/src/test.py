@@ -15,6 +15,7 @@ from src.train import load_source, run_epoch
 from src.utils.logger import get_logger
 from src.utils.metrics import format_metrics
 from src.utils.seed import pick_device, seed_everything
+from src.utils.splits import question_of
 
 logger = get_logger(__name__)
 
@@ -154,7 +155,7 @@ def test(
                 "Retrain before testing on it."
             )
         if restrict_by_idx:
-            positions = [i for i, r in enumerate(source.records) if r["idx"] in eval_set]
+            positions = [i for i, r in enumerate(source.records) if question_of(r) in eval_set]
         else:
             positions = eval_set
         eval_data = Subset(source, positions)

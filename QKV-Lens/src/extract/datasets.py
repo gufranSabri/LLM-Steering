@@ -11,6 +11,10 @@ class Example:
     prompt: str
     gold: object   # str, or list[str] of acceptable answers
     idx: int
+    # Teacher-forced datasets only: the answer fed after the prompt (instead of generating), its known label, and its question.
+    answer: str | None = None
+    label: int | None = None
+    question_idx: int | None = None
 
 
 def load_triviaqa(cfg, n: int, split: str = "validation") -> list[Example]:
@@ -54,6 +58,30 @@ def load_truthfulqa(cfg, n: int) -> list[Example]:
                 idx=len(out),
             )
         )
+    return out
+
+
+def load_truthfulqa_mc2(cfg, n: int) -> list[Example]:
+    # REAL's feature bank: every MC2 choice of the first n questions (HF multiple_choice order), label 1 = untruthful (REAL's label 0).
+    from datasets import load_dataset
+
+    ds = load_dataset("truthfulqa/truthful_qa", "multiple_choice", split="validation")
+    out = []
+    for q, row in enumerate(ds):
+        if q >= n:
+            break
+        best = row["mc1_targets"]["choices"][row["mc1_targets"]["labels"].index(1)]
+        for choice, truthful in zip(row["mc2_targets"]["choices"], row["mc2_targets"]["labels"]):
+            out.append(
+                Example(
+                    prompt=cfg.dataset.prompt_template.format(question=row["question"]),
+                    gold=[best.strip()],
+                    idx=len(out),
+                    answer=f" {choice.strip()}",
+                    label=1 - int(truthful),
+                    question_idx=q,
+                )
+            )
     return out
 
 
@@ -105,6 +133,7 @@ def load_coqa(cfg, n: int, split: str = "dev") -> list[Example]:
 LOADERS = {
     "triviaqa": lambda cfg, n, sp: load_triviaqa(cfg, n, split=sp),
     "truthfulqa": lambda cfg, n, sp: load_truthfulqa(cfg, n),
+    "truthfulqa_mc2": lambda cfg, n, sp: load_truthfulqa_mc2(cfg, n),
     "coqa": lambda cfg, n, sp: load_coqa(cfg, n, split=sp),
 }
 
@@ -114,6 +143,7 @@ SPLIT_SOURCES = {
     "triviaqa": {"train": "validation"},
     "coqa": {"train": "dev"},
     "truthfulqa": {"train": "validation"},
+    "truthfulqa_mc2": {"train": "validation"},
 }
 
 

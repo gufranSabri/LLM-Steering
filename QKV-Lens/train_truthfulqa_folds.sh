@@ -1,5 +1,5 @@
 #!/bin/bash
-# Train the two fold-aware TruthfulQA detectors for Qwen2.5-7B-Instruct that
+# Extract, then train the fold-aware TruthfulQA MC2 detectors (one per source in SOURCES) for Qwen2.5-7B-Instruct that
 # src/qkv_lens/locate.py's LOCATE step actually uses: fold0's detector trains
 # only on fold 0's questions and is used to steer fold 1, fold1's detector
 # trains only on fold 1's questions and is used to steer fold 0. Each also
@@ -25,13 +25,14 @@ case "$PHASE" in
 esac
 
 MODEL=qwen2.5_7b_instruct
-DATASET=truthfulqa
+DATASET=truthfulqa_mc2
 N_QUESTIONS=817
 NUM_FOLD=2
 SEED=${SEED:-42}
 VAL_RATIO=${VAL_RATIO:-0.2}
 PROBE_DATA_FRACTION=${PROBE_DATA_FRACTION:-1.0}
 RERUN=${RERUN:-0}
+SOURCES=${SOURCES:-o q}
 
 # Repo root is one level up from QKV-Lens/ -- the canonical fold-split JSON
 # lives there (cache/fold_splits/), not under QKV-Lens/'s own runs/.
@@ -50,38 +51,43 @@ ensure_fold_split() {
 
 run_train() {
     ensure_fold_split
-    for FOLD in 0 1; do
-        RUN_NAME="${MODEL}_${DATASET}_fold${FOLD}_${HOLDOUT_TAG}"
-        if [[ "$RERUN" != "1" && -f "runs/${RUN_NAME}/best.pt" ]]; then
-            echo "  [skip] train runs/${RUN_NAME} (best.pt already exists; RERUN=1 to force)"
-            continue
-        fi
-        echo "========================================"
-        echo "Train | Dataset: $DATASET | Model: $MODEL | Fold: $FOLD"
-        echo "========================================"
-        python detector.py --config "configs/$DATASET/$MODEL.yaml" train \
-            --run-name "$RUN_NAME" --fold-split "$FOLD_SPLIT_PATH" --fold "$FOLD"
+    for SOURCE in $SOURCES; do
+        python detector.py --config "configs/$DATASET/$MODEL.yaml" --set extract.source="$SOURCE" extract
+        for FOLD in 0 1; do
+            RUN_NAME="${MODEL}_${DATASET}_${SOURCE}_fold${FOLD}_${HOLDOUT_TAG}"
+            if [[ "$RERUN" != "1" && -f "runs/${RUN_NAME}/best.pt" ]]; then
+                echo "  [skip] train runs/${RUN_NAME} (best.pt already exists; RERUN=1 to force)"
+                continue
+            fi
+            echo "========================================"
+            echo "Train | Dataset: $DATASET | Model: $MODEL | Source: $SOURCE | Fold: $FOLD"
+            echo "========================================"
+            python detector.py --config "configs/$DATASET/$MODEL.yaml" --set extract.source="$SOURCE" train \
+                --run-name "$RUN_NAME" --fold-split "$FOLD_SPLIT_PATH" --fold "$FOLD"
+        done
     done
 }
 
 run_test() {
     ensure_fold_split
-    for FOLD in 0 1; do
-        OTHER_FOLD=$((1 - FOLD))
-        RUN_NAME="${MODEL}_${DATASET}_fold${FOLD}_${HOLDOUT_TAG}"
-        DEST="runs/${RUN_NAME}/test_${DATASET}.json"
-        if [[ "$RERUN" != "1" && -f "$DEST" ]]; then
-            echo "  [skip] test runs/${RUN_NAME} ($DEST already exists; RERUN=1 to force)"
-            continue
-        fi
-        echo "========================================"
-        echo "Test | Dataset: $DATASET | Model: $MODEL | Fold: $FOLD (trained) -> eval on fold $OTHER_FOLD"
-        echo "========================================"
-        # Evaluate on the OTHER fold -- the one this detector never
-        # trained on, and the one it will actually be used to steer.
-        python detector.py --config "configs/$DATASET/$MODEL.yaml" test \
-            --checkpoint "runs/${RUN_NAME}/best.pt" --dataset "$DATASET" \
-            --fold-split "$FOLD_SPLIT_PATH" --fold "$OTHER_FOLD"
+    for SOURCE in $SOURCES; do
+        for FOLD in 0 1; do
+            OTHER_FOLD=$((1 - FOLD))
+            RUN_NAME="${MODEL}_${DATASET}_${SOURCE}_fold${FOLD}_${HOLDOUT_TAG}"
+            DEST="runs/${RUN_NAME}/test_${DATASET}.json"
+            if [[ "$RERUN" != "1" && -f "$DEST" ]]; then
+                echo "  [skip] test runs/${RUN_NAME} ($DEST already exists; RERUN=1 to force)"
+                continue
+            fi
+            echo "========================================"
+            echo "Test | Dataset: $DATASET | Model: $MODEL | Source: $SOURCE | Fold: $FOLD (trained) -> eval on fold $OTHER_FOLD"
+            echo "========================================"
+            # Evaluate on the OTHER fold -- the one this detector never
+            # trained on, and the one it will actually be used to steer.
+            python detector.py --config "configs/$DATASET/$MODEL.yaml" --set extract.source="$SOURCE" test \
+                --checkpoint "runs/${RUN_NAME}/best.pt" --dataset "$DATASET" \
+                --fold-split "$FOLD_SPLIT_PATH" --fold "$OTHER_FOLD"
+        done
     done
 }
 

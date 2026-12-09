@@ -105,6 +105,34 @@ def test_additive_generation_skips_prompt_and_steers_new_tokens(lm):
     assert [c.shape[1] for c in calls[1:]] == [1, 1]
 
 
+def test_additive_q_site_steers_q_proj_output_with_the_same_timing(lm):
+    ids = lm.tokenizer("Q: one two three A:", return_tensors="pt").input_ids
+    direction = torch.arange(8, dtype=torch.float32) / 10
+    q_proj = lm.model.model.layers[0].self_attn.q_proj
+
+    def q_outputs(generation: bool | None):
+        seen = []
+        with torch.no_grad():
+            if generation is None:
+                handle = q_proj.register_forward_hook(lambda _m, _i, out: seen.append(out.clone()))
+                lm.model(ids)
+            else:
+                with additive_intervention(lm.model, {0: direction}, 2.0, generation=generation, site="q"):
+                    handle = q_proj.register_forward_hook(lambda _m, _i, out: seen.append(out.clone()))
+                    if generation:
+                        lm.model.generate(ids, do_sample=False, max_new_tokens=3, pad_token_id=lm.tokenizer.pad_token_id)
+                    else:
+                        lm.model(ids)
+            handle.remove()
+        return seen
+
+    plain = q_outputs(None)[0]
+    assert torch.allclose(q_outputs(False)[0] - plain, (direction.half() * 2.0).float().expand_as(plain), atol=1e-6)
+    generated = q_outputs(True)
+    assert torch.allclose(generated[0], plain, atol=1e-6)
+    assert [q.shape[1] for q in generated[1:]] == [1, 1]
+
+
 def test_bias_added_at_every_position_for_selected_head_only(lm):
     ids = lm.tokenizer("Q: one two three A:", return_tensors="pt").input_ids
     v = torch.tensor([1.0, 2.0, 3.0, 4.0])

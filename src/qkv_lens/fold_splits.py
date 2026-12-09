@@ -1,4 +1,4 @@
-# QKV-Lens --fold-split file, in QKV-Lens numbering (HF generation order): folds[k] = protocol fold k, heldout[k] = the val split detector k's steering fold uses.
+# QKV-Lens --fold-split file, in the dataset's own question numbering: folds[k] = protocol fold k, heldout[k] = the val split detector k's steering fold uses.
 
 from __future__ import annotations
 
@@ -11,14 +11,16 @@ import pandas as pd
 from src.protocol.data import fold_split, load_hf, normalize_question
 
 SPLITS_ROOT = Path("cache/fold_splits")
+# The HF TruthfulQA config each QKV-Lens dataset numbers its questions by (QKV-Lens/src/extract/datasets.py).
+HF_ORDER = {"truthfulqa": "generation", "truthfulqa_mc2": "multiple_choice"}
 
 
-def qkv_lens_index(df: pd.DataFrame) -> np.ndarray:
+def qkv_lens_index(df: pd.DataFrame, dataset: str) -> np.ndarray:
     # protocol question idx -> QKV-Lens question idx.
-    order = {normalize_question(q): i for i, q in enumerate(load_hf("generation")["question"])}
+    order = {normalize_question(q): i for i, q in enumerate(load_hf(HF_ORDER[dataset])["question"])}
     index = np.array([order[q] for q in df["Question_norm"]])
     if sorted(index.tolist()) != list(range(len(df))):
-        raise ValueError("the HF generation questions are not a permutation of the protocol's")
+        raise ValueError(f"the HF {HF_ORDER[dataset]} questions are not a permutation of the protocol's")
     return index
 
 
@@ -70,11 +72,11 @@ if __name__ == "__main__":
     from src.protocol.data import load_truthfulqa_frame
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--dataset", default="truthfulqa")
+    parser.add_argument("--dataset", default="truthfulqa_mc2", choices=sorted(HF_ORDER))
     parser.add_argument("--num-fold", type=int, default=2)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--val-ratio", type=float, default=0.2)
     parser.add_argument("--probe-data-fraction", type=float, default=1.0)
     args = parser.parse_args()
-    qkv_index = qkv_lens_index(load_truthfulqa_frame(list(load_hf("multiple_choice")["question"])))
+    qkv_index = qkv_lens_index(load_truthfulqa_frame(list(load_hf("multiple_choice")["question"])), args.dataset)
     print(write_holdout_split(args.dataset, qkv_index, args.num_fold, args.seed, args.val_ratio, args.probe_data_fraction))

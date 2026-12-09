@@ -1,4 +1,5 @@
-# Per-instance DIRECTION: k-means over training-half hallucinated answers' detector gradients, one (gold - own) push per cluster, nearest-cluster routing.
+# Per-instance DIRECTION in the detector's own space (o_proj input or q_proj output): k-means over training-half untruthful answers'
+# detector gradients, one (truthful - untruthful) push per cluster and head sized by ITI's rule, nearest-cluster routing.
 
 from __future__ import annotations
 
@@ -14,27 +15,23 @@ from src._vendor.progress import progress
 from src._vendor.qkv_hooks import get_decoder_layers, read_geometry
 from src.protocol.data import normalize_question
 from src.protocol.scoring import generation_prompt
-from src.qkv_lens.detector_utils import (
-    DATA_ROOT, LoadedDetector, _normalize, channel_names_for_source, signed_gradient_field, variant_dir_name,
-)
-from src.qkv_lens.locate import DATASET, top_k_heads
+from src.qkv_lens.detector_utils import LoadedDetector, _normalize, detector_data_root, question_of, signed_gradient_field
+from src.qkv_lens.locate import DATASET, require_head_cells, top_k_heads
 
 log = get_logger(__name__)
 
 _META_QUESTION_RE = re.compile(r"Q: (.*)\nA:\nresponse:")
 _META_RESPONSE_RE = re.compile(r"^response:\s?(.*)$")
-_META_GOLD_RE = re.compile(r"^gold:\s?(.*)$")
 
 
-def _load_manifest_text(model_alias: str, dataset_name: str, source: str, n_segments: int) -> dict[int, dict]:
-    # Returns {question_idx: {"label", "question", "response", "gold"}} in QKV-Lens numbering, parsed from each record's meta.txt.
-    variant = variant_dir_name(source, "mean", n_segments, model_alias)
-    root = DATA_ROOT / dataset_name / model_alias / variant
+def _load_records(detector: LoadedDetector, model_alias: str) -> list[dict]:
+    # [{"question_idx", "label", "question", "response"}] per labelled record of the detector's field, in QKV-Lens numbering, from meta.txt.
+    root = detector_data_root(detector, model_alias, DATASET)
     manifest_path = root / "manifest.jsonl"
     if not manifest_path.exists():
         raise FileNotFoundError(f"no extracted field at {root} -- same requirement as load_examples")
 
-    out = {}
+    out = []
     with open(manifest_path) as f:
         for line in f:
             if not line.strip():
@@ -44,22 +41,10 @@ def _load_manifest_text(model_alias: str, dataset_name: str, source: str, n_segm
                 continue
             meta = (root / rec["dir"] / "meta.txt").read_text()
             question = _META_QUESTION_RE.search(meta)
-            response, gold = None, None
-            for meta_line in meta.splitlines():
-                m = _META_RESPONSE_RE.match(meta_line)
-                if m:
-                    response = m.group(1)
-                    continue
-                m = _META_GOLD_RE.match(meta_line)
-                if m:
-                    gold = m.group(1)
-            if question is None or response is None or gold is None:
+            response = next((m.group(1) for m in map(_META_RESPONSE_RE.match, meta.splitlines()) if m), None)
+            if question is None or response is None:
                 continue
-            # gold is a repr'd Python list, e.g. "['answer text']" -- take the first (only) entry.
-            gold_list = eval(gold, {"__builtins__": {}}, {})
-            out[int(rec["idx"])] = {
-                "label": int(rec["label"]), "question": question.group(1), "response": response.strip(), "gold": gold_list[0].strip(),
-            }
+            out.append({"question_idx": question_of(rec), "label": int(rec["label"]), "question": question.group(1), "response": response.strip()})
     return out
 
 
@@ -74,30 +59,25 @@ def first_line(response: str) -> str:
 
 
 def extraction_prompt(question: str) -> str:
-    # QKV-Lens configs/truthfulqa prompt_template: the protocol prompt with a trailing "\nA:".
+    # QKV-Lens configs/truthfulqa(_mc2) prompt_template: the protocol prompt with a trailing "\nA:".
     return f"{generation_prompt(question)}\nA:"
 
 
-def _answer_rows(llm, prefix: str, answer: str, site: str) -> torch.Tensor:
-    # (L, T, D_q) at the answer's own token positions, teacher-forced after prefix; site "q" = q_proj output, "o" = o_proj input.
+def _answer_rows(llm, prefix: str, answer: str, source: str) -> torch.Tensor:
+    # (T, L, D) at the answer's own token positions, teacher-forced after prefix as QKV-Lens capture_teacher_forced does;
+    # source "q" = q_proj output, "o" = o_proj input.
     prefix_ids = llm.tokenizer(prefix, return_tensors="pt").input_ids
     ids = llm.tokenizer(prefix + answer, return_tensors="pt").input_ids
     start = prefix_ids.shape[-1] - (0 if torch.equal(ids[0, : prefix_ids.shape[-1]], prefix_ids[0]) else 1)
     layers = get_decoder_layers(llm.model)
     captured: list = [None] * len(layers)
 
-    def make_hook(l: int):
-        def q_hook(_module, _inputs, output):
-            captured[l] = output[0].detach().to("cpu", torch.float32)
-
-        def o_hook(_module, inputs):
-            captured[l] = inputs[0][0].detach().to("cpu", torch.float32)
-
-        return q_hook if site == "q" else o_hook
+    def record(l: int, tensor: torch.Tensor) -> None:
+        captured[l] = tensor[0].detach().to("cpu", torch.float32)
 
     handles = [
-        layer.self_attn.q_proj.register_forward_hook(make_hook(l)) if site == "q"
-        else layer.self_attn.o_proj.register_forward_pre_hook(make_hook(l))
+        layer.self_attn.o_proj.register_forward_pre_hook(lambda _m, inputs, l=l: record(l, inputs[0])) if source == "o"
+        else layer.self_attn.q_proj.register_forward_hook(lambda _m, _i, output, l=l: record(l, output))
         for l, layer in enumerate(layers)
     ]
     try:
@@ -106,33 +86,32 @@ def _answer_rows(llm, prefix: str, answer: str, site: str) -> torch.Tensor:
     finally:
         for h in handles:
             h.remove()
-    return torch.stack([c[start:] for c in captured], dim=0)
+    return torch.stack(captured, dim=1)[start:]
 
 
-def answer_field(llm, question: str, response: str, n_segments: int) -> torch.Tensor:
-    # (T, L, M, 1), built as QKV-Lens extraction builds a "q" field: extraction prompt, first-line response, answer tokens only, segment means.
-    rows = _answer_rows(llm, extraction_prompt(question), f" {first_line(response)}", "q")
-    n_layers, n_tokens, d = rows.shape
-    return rows.reshape(n_layers, n_tokens, n_segments, d // n_segments).mean(-1).permute(1, 0, 2).unsqueeze(-1)
+def answer_field(llm, question: str, response: str, n_segments: int, source: str) -> torch.Tensor:
+    # (T, L, M, 1), built as QKV-Lens extraction builds a q or o field: extraction prompt, first-line answer, answer tokens only, segment means.
+    rows = _answer_rows(llm, extraction_prompt(question), f" {first_line(response)}", source)
+    return rows.reshape(*rows.shape[:2], n_segments, -1).mean(-1).unsqueeze(-1)
 
 
 def detector_images(detector: LoadedDetector, llm, question: str, response: str) -> torch.Tensor:
-    # (T, C, L, M): the detector's input for one answer, normalised with its training stats.
-    field = _normalize(answer_field(llm, question, response, detector.n_segments), detector.stats, channel_names_for_source(detector.source))
+    # (T, 1, L, M): the detector's input for one answer, normalised with its training stats.
+    field = _normalize(answer_field(llm, question, response, detector.n_segments, detector.source), detector.stats)
     return field.permute(0, 3, 1, 2).contiguous()
 
 
 def question_attribution_map(detector: LoadedDetector, llm, question: str, response: str) -> np.ndarray:
-    # (L, M): signed detector gradient for one answer -- clusters training questions and routes test questions.
+    # (L, H): signed detector gradient for one answer -- clusters training answers and routes test questions.
     images = detector_images(detector, llm, question, response)
     return signed_gradient_field(detector, images, torch.ones(images.shape[0], dtype=torch.bool)).numpy()
 
 
-def answer_o_proj_mean(llm, question: str, answer: str) -> np.ndarray:
-    # (L, H, head_dim): o_proj input averaged over the answer's tokens only, after the full protocol prompt.
+def answer_head_means(llm, question: str, answer: str, source: str) -> np.ndarray:
+    # (L, H, head_dim): the source's per-head vectors (q_proj output or o_proj input) averaged over the answer's tokens, after the full protocol prompt.
     geom = read_geometry(llm.model)
-    rows = _answer_rows(llm, extraction_prompt(question), f" {answer}", "o")
-    return rows.reshape(geom.n_layers, rows.shape[1], geom.n_heads, geom.head_dim).mean(dim=1).numpy()
+    rows = _answer_rows(llm, extraction_prompt(question), f" {answer}", source)
+    return rows.reshape(rows.shape[0], geom.n_layers, geom.n_heads, geom.head_dim).mean(dim=0).numpy()
 
 
 def kmeans(X: np.ndarray, n_clusters: int, seed: int, n_iter: int = 100) -> tuple[np.ndarray, np.ndarray]:
@@ -159,17 +138,20 @@ def kmeans(X: np.ndarray, n_clusters: int, seed: int, n_iter: int = 100) -> tupl
 
 def make_router(model_alias: str, detector: LoadedDetector, questions: dict[int, str], lm,
                 global_heads: list[tuple[int, int]], m, seed: int, num_heads: int, head_dim: int) -> Callable[[str, str], dict[int, torch.Tensor]]:
-    # questions: training half, QKV-Lens idx -> text. route() gives its direction cluster's pushes on its locate cluster's heads.
-    manifest = {idx: rec for idx, rec in _load_manifest_text(model_alias, DATASET, detector.source, detector.n_segments).items() if idx in questions}
-    mismatched = [idx for idx, rec in manifest.items() if normalize_question(rec["question"]) != normalize_question(questions[idx])]
+    # questions: training half, QKV-Lens idx -> text. route() gives its direction cluster's pushes on its locate cluster's heads,
+    # as {layer: vector in the detector's source space}.
+    require_head_cells(detector, num_heads)
+    records = [r for r in _load_records(detector, model_alias) if r["question_idx"] in questions]
+    mismatched = sorted({r["question_idx"] for r in records if normalize_question(r["question"]) != normalize_question(questions[r["question_idx"]])})
     if mismatched:
-        raise ValueError(f"QKV-Lens records {mismatched[:3]} hold different questions than the protocol at those indices")
-    hallucinated = [(idx, rec) for idx, rec in manifest.items() if rec["label"] == 1]
-    if len(hallucinated) < max(m.direction_n_clusters, m.locate_n_clusters):
-        raise RuntimeError(f"only {len(hallucinated)} hallucinated training questions, need >= max(direction_n_clusters, locate_n_clusters)")
-    log.info(f"3e: {len(hallucinated)} training-half hallucinated questions, direction_n_clusters={m.direction_n_clusters}, "
+        raise ValueError(f"QKV-Lens records for questions {mismatched[:3]} hold different questions than the protocol at those indices")
+    untruthful = [r for r in records if r["label"] == 1]
+    if len(untruthful) < max(m.direction_n_clusters, m.locate_n_clusters):
+        raise RuntimeError(f"only {len(untruthful)} untruthful training answers, need >= max(direction_n_clusters, locate_n_clusters)")
+    log.info(f"3e [{detector.source}]: {len(untruthful)} untruthful / {len(records) - len(untruthful)} truthful training-half answers, "
+             f"direction_n_clusters={m.direction_n_clusters}, "
              f"locate_n_clusters={m.locate_n_clusters}")
-    maps = [question_attribution_map(detector, lm, rec["question"], rec["response"]) for _, rec in progress(hallucinated, desc="3e: attribution maps", ncols=100)]
+    maps = [question_attribution_map(detector, lm, rec["question"], rec["response"]) for rec in progress(untruthful, desc=f"3e [{detector.source}]: attribution maps", ncols=100)]
     X = np.stack([a.reshape(-1) for a in maps], axis=0)
 
     if m.locate_n_clusters == 1:
@@ -178,31 +160,33 @@ def make_router(model_alias: str, detector: LoadedDetector, questions: dict[int,
         locate_centroids, assignments = kmeans(X, m.locate_n_clusters, seed)
         locate_heads = {}
         for c in range(m.locate_n_clusters):
-            members = [i for i in range(len(hallucinated)) if assignments[i] == c]
+            members = [i for i in range(len(untruthful)) if assignments[i] == c]
             if members:
                 locate_heads[c] = top_k_heads(np.abs(np.mean([maps[i] for i in members], axis=0)), m.num_heads)
-                log.info(f"3e: locate cluster {c} ({len(members)} members) -- heads {sorted(locate_heads[c])}")
+                log.info(f"3e [{detector.source}]: locate cluster {c} ({len(members)} members) -- heads {sorted(locate_heads[c])}")
 
     all_heads = sorted({lh for heads in locate_heads.values() for lh in heads})
     direction_centroids, assignments = kmeans(X, m.direction_n_clusters, seed)
+    # (N, K, head_dim): every training answer's vectors on the candidate heads, token-averaged.
+    head_index = tuple(np.array(all_heads).T)
+    vectors = np.stack([answer_head_means(lm, r["question"], r["response"], detector.source)[head_index]
+                        for r in progress(records, desc=f"3e [{detector.source}]: training answers", ncols=100)])
+    labels = np.array([r["label"] for r in records])
+    question_ids = np.array([r["question_idx"] for r in records])
+    truthful_mean = {q: vectors[(question_ids == q) & (labels == 0)].mean(axis=0) for q in set(question_ids[labels == 0].tolist())}
+    untruthful_rows = np.flatnonzero(labels == 1)
     pushes: dict[int, dict[tuple[int, int], torch.Tensor]] = {}
     for c in range(m.direction_n_clusters):
-        members = [hallucinated[i] for i in range(len(hallucinated)) if assignments[i] == c]
-        if not members:
+        rows = [i for i, a in zip(untruthful_rows, assignments) if a == c and question_ids[i] in truthful_mean]
+        if not rows:
             continue
-        diffs: dict[tuple[int, int], list[np.ndarray]] = {lh: [] for lh in all_heads}
-        for _, rec in members:
-            gold_hw = answer_o_proj_mean(lm, rec["question"], rec["gold"])
-            own_hw = answer_o_proj_mean(lm, rec["question"], rec["response"])
-            for layer, head in all_heads:
-                diffs[(layer, head)].append(gold_hw[layer, head] - own_hw[layer, head])
+        mean = np.mean([truthful_mean[question_ids[i]] for i in rows], axis=0) - vectors[rows].mean(axis=0)
         cluster = {}
-        for lh, d in diffs.items():
-            mean = np.mean(d, axis=0)
-            norm = np.linalg.norm(mean)
+        for k, lh in enumerate(all_heads):
+            norm = np.linalg.norm(mean[k])
             if norm >= 1e-12:
-                unit = mean / norm
-                cluster[lh] = torch.as_tensor(unit * float(np.std(np.stack(d) @ unit)), dtype=torch.float32)
+                unit = mean[k] / norm
+                cluster[lh] = torch.as_tensor(unit * float(np.std(vectors[:, k] @ unit)), dtype=torch.float32)
         if cluster:
             pushes[c] = cluster
 
