@@ -2,6 +2,12 @@
 # Every method runs under the same protocol (src/protocol/), so these runs are directly comparable.
 # The unsteered baseline is computed by the first run and reused by the rest (cache/baselines/).
 # See scripts/run.sh, main.py, configs/.
+#
+# The qkv_real ranker experiments live on branches. From the repo root (each job runs a copy of its branch's commit and
+# writes to this repo's runs/, so you can switch branches right after submitting):
+#   git checkout qkv-real-shared && bash scripts/submit.sh
+#   git checkout qkv-real-joint && bash scripts/submit.sh
+#   git checkout main
 #SBATCH --job-name=steer
 #SBATCH --output=slurm/%x.%j.out
 #SBATCH --error=slurm/%x.%j.err
