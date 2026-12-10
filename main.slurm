@@ -52,10 +52,6 @@ export MODEL_CONFIG=configs/models/qwen2.5_7b_instruct.yaml
 # bash scripts/run.sh iti iti_qwen_instruct
 # bash scripts/run.sh real_iti real_iti_qwen_instruct
 # bash scripts/run.sh real_lofit real_lofit_qwen_instruct
-# qkv_lens: superseded by qkv_real (its LOCATE fails, see docs/qkv_real.md).
-# bash scripts/run.sh qkv_lens qkv_lens_o_qwen_instruct --set qkv_lens.sources=o
-# bash scripts/run.sh qkv_lens qkv_lens_q_qwen_instruct --set qkv_lens.sources=q
-# bash scripts/run.sh qkv_lens qkv_lens_oq_qwen_instruct --set qkv_lens.sources=o,q
 
 # qkv_real: REAL's pipeline with a QKV-Lens locator (docs/qkv_real.md). Each run picks alpha (5, 10, 15) on its folds' val questions,
 # evaluates test at it, and saves the val sweep, chosen alpha and every head's detector AUROC (metrics.json folds[i].method_info,
@@ -80,36 +76,5 @@ done
 # H6: read the answers after the MC-scoring prompt (instruction + primer) instead of REAL's bare prompt.
 bash scripts/run.sh qkv_real qkv_real_o_last_steerprompt_qwen_instruct --set qkv_real.prompt=steer
 bash scripts/run.sh qkv_real qkv_real_o_all_steerprompt_qwen_instruct --set qkv_real.prompt=steer --set qkv_real.tokens=all
-
-# for DC in 1 2 3 4; do
-#   for LC in 1 2 3 4; do
-#     bash scripts/run.sh qkv_lens "qkv_lens_qwen_instruct_perinstance_dc${DC}_lc${LC}" \
-#       --set qkv_lens.direction_n_clusters="$DC" --set qkv_lens.locate_n_clusters="$LC"
-#   done
-# done
-
-# DC_BEST=2
-# LC_BEST=1
-# for TOKEN_POOL in max mean; do
-#   for EXAMPLE_POOL in max mean; do
-#     if [[ "$TOKEN_POOL" == mean && "$EXAMPLE_POOL" == mean ]]; then continue; fi
-#     bash scripts/run.sh qkv_lens "qkv_lens_qwen_instruct_perinstance_dc${DC_BEST}_lc${LC_BEST}_tp${TOKEN_POOL}_ep${EXAMPLE_POOL}" \
-#       --set qkv_lens.direction_n_clusters="$DC_BEST" --set qkv_lens.locate_n_clusters="$LC_BEST" \
-#       --set qkv_lens.locate_token_pool="$TOKEN_POOL" --set qkv_lens.locate_example_pool="$EXAMPLE_POOL"
-#   done
-# done
-
-# DC_BEST=2
-# LC_BEST=1
-# TOKEN_POOL_BEST=mean
-# EXAMPLE_POOL_BEST=mean
-# for ALPHA in 10 15 20; do
-#   for NUM_HEADS in 24 48 96; do
-#     bash scripts/run.sh qkv_lens "qkv_lens_qwen_instruct_perinstance_dc${DC_BEST}_lc${LC_BEST}_a${ALPHA}_h${NUM_HEADS}" \
-#       --set qkv_lens.direction_n_clusters="$DC_BEST" --set qkv_lens.locate_n_clusters="$LC_BEST" \
-#       --set qkv_lens.locate_token_pool="$TOKEN_POOL_BEST" --set qkv_lens.locate_example_pool="$EXAMPLE_POOL_BEST" \
-#       --set qkv_lens.alpha_o="$ALPHA" --set qkv_lens.num_heads="$NUM_HEADS"
-#   done
-# done
 
 

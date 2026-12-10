@@ -12,7 +12,7 @@ MODEL_CONFIG=configs/models/llama_7b.yaml bash scripts/run.sh iti iti_llama7b
 python3 scripts/collect_results.py   # every runs/*/metrics.json -> runs/results.csv
 ```
 
-Methods: `iti`, `real_iti`, `real_lofit`, `qkv_lens`. A run is skipped if `runs/<run_name>/metrics.json` already exists. `main.slurm` runs all four.
+Methods: `iti`, `real_iti`, `real_lofit`, `qkv_real`. A run is skipped if `runs/<run_name>/metrics.json` already exists. `main.slurm` runs all four.
 
 ## Configs
 
@@ -21,7 +21,7 @@ Methods: `iti`, `real_iti`, `real_lofit`, `qkv_lens`. A run is skipped if `runs/
 - `configs/models/<alias>.yaml` swaps the model.
 - `--set section.key=value` overrides anything, e.g. `--set protocol.probe_data_fraction=0.5` or `--set iti.alpha=20`.
 
-`probe_data_fraction` is the fraction of training data each method's head-selection model sees: ITI's probes (first fraction of rows, as REAL's release does with 0.5), REAL's VQ-AE + GRU scorer (REAL's own `data_p`), and qkv_lens's detector (a seeded subset of its training questions).
+`probe_data_fraction` is the fraction of training data each method's head-selection model sees: ITI's probes (first fraction of rows, as REAL's release does with 0.5), REAL's VQ-AE + GRU scorer (REAL's own `data_p`), and qkv_real's per-head detectors (a seeded subset of its training questions).
 
 ## The protocol (`src/protocol/`)
 
@@ -43,7 +43,6 @@ A method is a package `src/<method>/` with `config.py` (its settings dataclass) 
 | `iti` | per-head logistic probes ranked by validation accuracy (`iti/locate.py`) | mass-mean direction x tuning std, strength 1.0 (`iti/direction.py`) | REAL_ICLR `validate_2fold.py --method iti` |
 | `real_iti` | REAL's VQ-AE + GRU-prior ROC-AUC per head (`real_common/`) | same as `iti`, strength s/s_max (paper Eq. 11) | REAL_ICLR `OneForAll.py` + `validate_2fold.py --method REAL` |
 | `real_lofit` | REAL rankings, top 32 | LoFiT's DPO-tuned per-head bias (`real_lofit/dpo_bias.py`) | LoFiT `lofit_trainer.py` (TRL 0.8.1 DPO) |
-| `qkv_lens` | IG attribution of a QKV-Lens detector over the held-out val split, one cell per head (`qkv_lens/locate.py`) | per-question routed cluster pushes, (truthful answers' mean - untruthful answer) per cluster at ITI's size, in the detector's own space (`qkv_lens/direction.py`) | this repo; see `docs/qkv_lens.md` |
 | `qkv_real` | per-head PCA + one small QKV-Lens detector per head (o_proj input and/or q_proj output), ranked by held-out AUROC (`qkv_real/locate.py`) | mass-mean direction x within-class std in the head's own space, uniform strength, alpha chosen on val (`qkv_real/run.py`) | this repo; see `docs/qkv_real.md` |
 
 ## Data
@@ -51,9 +50,8 @@ A method is a package `src/<method>/` with `config.py` (its settings dataclass) 
 - `src/protocol/data/TruthfulQA.csv`: REAL_ICLR's bundled CSV.
 - `src/real_common/released_head_sorted/`: REAL's released head rankings (set `head_sorted_dir` to use them instead of training).
 - `src/real_lofit/data/lofit_splits/`: LoFiT's bundled fold CSVs (same test questions as the protocol).
-- QKV-Lens `truthfulqa_mc2` dataset (`QKV-Lens/configs/truthfulqa_mc2/`): the qkv_lens detectors' training data. Every TruthfulQA MC2 choice is teacher-forced after the steering prompt with REAL's label (no generation, no judge). There is one field per source, `o` (the `o_proj` input, i.e. each head's attention output) and `q` (the `q_proj` output), each with one segment per query head for any model. `qkv_lens.sources` picks the detectors (`o`, `q` or `o,q`), and each steers in its own space with its own alpha (`alpha_o`, `alpha_q`). The first run that needs a source extracts its field and trains both fold detectors.
 - qkv_real per-token head vectors (`$QKV_REAL_DATA_ROOT`, default `/scratch/ahmedubc/qkv_real_data`): every MC2 choice's answer tokens at the `o_proj` input or `q_proj` output, after REAL's bare prompt or the MC-scoring prompt, about 12 GB per site and prompt. The first run that needs one extracts it.
-- `cache/`: feature banks, REAL rankings, unsteered baselines, judge answers, qkv_lens head selections and detector splits, qkv_real slot scores. All of it is regenerable.
+- `cache/`: feature banks, REAL rankings, unsteered baselines, judge answers, qkv_real slot scores. All of it is regenerable.
 
 
 
