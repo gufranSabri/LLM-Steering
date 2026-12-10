@@ -2,12 +2,6 @@
 # Every method runs under the same protocol (src/protocol/), so these runs are directly comparable.
 # The unsteered baseline is computed by the first run and reused by the rest (cache/baselines/).
 # See scripts/run.sh, main.py, configs/.
-#
-# The qkv_real ranker experiments live on branches. From the repo root (each job runs a copy of its branch's commit and
-# writes to this repo's runs/, so you can switch branches right after submitting):
-#   git checkout qkv-real-shared && bash scripts/submit.sh
-#   git checkout qkv-real-joint && bash scripts/submit.sh
-#   git checkout main
 #SBATCH --job-name=steer
 #SBATCH --output=slurm/%x.%j.out
 #SBATCH --error=slurm/%x.%j.err
@@ -49,32 +43,7 @@ fi
 
 export MODEL_CONFIG=configs/models/qwen2.5_7b_instruct.yaml
 
-# bash scripts/run.sh iti iti_qwen_instruct
-# bash scripts/run.sh real_iti real_iti_qwen_instruct
-# bash scripts/run.sh real_lofit real_lofit_qwen_instruct
-
-# qkv_real: REAL's pipeline with a QKV-Lens locator (docs/qkv_real.md). Each run picks alpha (5, 10, 15) on its folds' val questions,
-# evaluates test at it, and saves the val sweep, chosen alpha and every head's detector AUROC (metrics.json folds[i].method_info,
-# qkv_real_fold*_slot_auroc.npz). Finished runs are skipped, so resubmitting continues where a timed-out job stopped.
-# H1: per-head PCA + detector locator at REAL's own observation (o_proj input, last token, bare prompt).
-bash scripts/run.sh qkv_real qkv_real_o_last_qwen_instruct
-# Controls through the same push and alpha selection: REAL's heads, and 48 random heads from layers 8-19.
-bash scripts/run.sh qkv_real qkv_real_ctrl_real_heads_qwen_instruct --set qkv_real.selection=run --set qkv_real.selection_run=real_iti_qwen_instruct
-bash scripts/run.sh qkv_real qkv_real_ctrl_random_heads_qwen_instruct --set qkv_real.selection=random
-# H2: the detector reads every answer token as a sequence.
-bash scripts/run.sh qkv_real qkv_real_o_all_qwen_instruct --set qkv_real.tokens=all
-# H3: read and steer queries (q_proj output, before RoPE).
-bash scripts/run.sh qkv_real qkv_real_q_last_qwen_instruct --set qkv_real.sites=q
-bash scripts/run.sh qkv_real qkv_real_q_all_qwen_instruct --set qkv_real.sites=q --set qkv_real.tokens=all
-# H4: o and q heads ranked in one pool, 48 in total.
-bash scripts/run.sh qkv_real qkv_real_oq_last_qwen_instruct --set qkv_real.sites=o,q
-bash scripts/run.sh qkv_real qkv_real_oq_all_qwen_instruct --set qkv_real.sites=o,q --set qkv_real.tokens=all
-# H5: PCA components per head (8 is H1).
-for K in 1 4 16 128; do
-  bash scripts/run.sh qkv_real "qkv_real_o_last_k${K}_qwen_instruct" --set qkv_real.k="$K"
-done
-# H6: read the answers after the MC-scoring prompt (instruction + primer) instead of REAL's bare prompt.
-bash scripts/run.sh qkv_real qkv_real_o_last_steerprompt_qwen_instruct --set qkv_real.prompt=steer
-bash scripts/run.sh qkv_real qkv_real_o_all_steerprompt_qwen_instruct --set qkv_real.prompt=steer --set qkv_real.tokens=all
-
+bash scripts/run.sh iti iti_qwen_instruct
+bash scripts/run.sh real_iti real_iti_qwen_instruct
+bash scripts/run.sh real_lofit real_lofit_qwen_instruct
 
