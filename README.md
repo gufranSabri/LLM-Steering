@@ -50,3 +50,8 @@ A method is a package `src/<method>/` with `config.py` (its settings dataclass) 
 - `src/real_common/released_head_sorted/`: REAL's released head rankings (set `head_sorted_dir` to use them instead of training).
 - `src/real_lofit/data/lofit_splits/`: LoFiT's bundled fold CSVs (same test questions as the protocol).
 - `cache/`: feature banks, REAL rankings, unsteered baselines, judge answers. All of it is regenerable.
+- `cache/adhoc/<alias>/`, `cache/head_sets/<alias>/`, `analysis/<alias>/`: scores, steerable head sets and reports from `scripts/adhoc/` (model set by `MODEL_CONFIG`).
+
+
+
+We're trying to figure out why REAL steers Qwen2.5-7B-Instruct on TruthfulQA better than ITI. REAL picks heads using a per-head VQ-AE plus GRU-prior AUROC, then pushes them at o_proj. So far: the released GRU copies its input instead of predicting the next code, so in effect it counts codes without regard to slot. That makes it blind to the readable heads ITI picks, whose pushes favour false answers. Adding the shift from paper Eq. 8 makes it pick ITI-like heads and steer below unsteered (MC1 0.377, against 0.472 for REAL and 0.432 unsteered). Still open: what makes REAL's heads actually help rather than merely not hurt, since a matched control is neutral (0.421). Read docs/head_selection_findings.md first, then docs/real_step_by_step.md and docs/real_vs_iti.md; the scripts are in scripts/adhoc/.
