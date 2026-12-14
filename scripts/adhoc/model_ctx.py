@@ -79,6 +79,11 @@ def run_strengths(path: Path, fold: int) -> list | None:
     m = json.loads(path.read_text())
     heads = [tuple(h) for h in m["folds"][fold]["heads"]]
     cfg = m["method_config"]
+    if cfg.get("steer", "iti") != "iti" or "dpo_beta" in cfg and "alpha" not in cfg:
+        return None
+    logged = m["folds"][fold].get("method_info", {}).get("strengths")
+    if logged is not None:
+        return list(zip(heads, logged))
     if not cfg.get("adaptive_strength", False):
         return [(h, 1.0) for h in heads]
     if cfg.get("head_scores"):

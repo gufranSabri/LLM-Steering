@@ -50,6 +50,8 @@ STEERED = {
     "random": ("random 48", "real_iti_random"),
     "matched": ("shape-matched control", "real_iti_shapematched"),
     "flowc": ("centred flow", "real_iti_flowc_a10"),
+    "diffusion": ("diffusion (denoiser pair)", "diffusion_iti"),
+    "qkvlens": ("QKV-Lens attribution", "qkvlens_iti"),
 }
 
 PROPS = (

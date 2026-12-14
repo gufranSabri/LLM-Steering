@@ -8,11 +8,14 @@ Inference-time steering methods for TruthfulQA, all evaluated under one shared p
 bash scripts/run.sh <method> <run_name> [--set section.key=value ...]
 bash scripts/run.sh iti iti_qwen_instruct
 bash scripts/run.sh real_iti real_iti_qwen_instruct --set protocol.seed=43
+bash scripts/run.sh real_iti real_lofit_qwen_instruct --set real_iti.steer=lofit
 MODEL_CONFIG=configs/models/llama_7b.yaml bash scripts/run.sh iti iti_llama7b
 python3 scripts/collect_results.py   # every runs/*/metrics.json -> runs/results.csv
 ```
 
-Methods: `iti`, `real_iti`, `real_lofit`. A run is skipped if `runs/<run_name>/metrics.json` already exists. `main.slurm` runs all three.
+Methods: `iti`, `real_iti`, `diffusion_iti`, `qkvlens_iti`. A run is skipped if `runs/<run_name>/metrics.json` already exists.
+
+Every method except `iti` takes `steer`: `iti` (default) pushes the top heads along the mass-mean direction (`alpha`, `adaptive_strength`); `lofit` instead trains one bias per head with LoFiT's DPO (`dpo_beta`, `sigma_v`, `bias_lr`, `bias_epochs`, `bias_batch_size`). `num_heads: 0` means each steer's original count, 48 for `iti` and 32 for `lofit`. `real_iti` with `steer=lofit` is REAL_LoFiT, which used to be the separate method `real_lofit`.
 
 ## Configs
 
@@ -36,19 +39,20 @@ Every method runs through `runner.run_method`, which does the same thing for eve
 
 ## Reading a method
 
-A method is a package `src/<method>/` with `config.py` (its settings dataclass) and `run.py` (its `prepare` and `build`). Only LOCATE (which heads) and DIRECTION (which vector) differ between methods.
+A method is a package `src/<method>/` with `config.py` (its settings dataclass) and `run.py` (its `prepare` and `build`). Only LOCATE (which heads) and DIRECTION (which vector) differ between methods. DIRECTION and STEER for every ranked method are in `real_common/steering.py`.
 
 | Method | LOCATE | DIRECTION | Source |
 |---|---|---|---|
 | `iti` | per-head logistic probes ranked by validation accuracy (`iti/locate.py`) | mass-mean direction x tuning std, strength 1.0 (`iti/direction.py`) | REAL_ICLR `validate_2fold.py --method iti` |
-| `real_iti` | REAL's VQ-AE + GRU-prior ROC-AUC per head (`real_common/`) | same as `iti`, strength s/s_max (paper Eq. 11) | REAL_ICLR `OneForAll.py` + `validate_2fold.py --method REAL` |
-| `real_lofit` | REAL rankings, top 32 | LoFiT's DPO-tuned per-head bias (`real_lofit/dpo_bias.py`) | LoFiT `lofit_trainer.py` (TRL 0.8.1 DPO) |
+| `real_iti` | REAL's VQ-AE + GRU-prior ROC-AUC per head (`real_common/`) | `steer=iti`: same as `iti`, strength s/s_max (paper Eq. 11); `steer=lofit`: top 32, LoFiT's DPO-tuned per-head bias (`lofit/dpo_bias.py`) | REAL_ICLR `OneForAll.py` + `validate_2fold.py --method REAL`; LoFiT `lofit_trainer.py` (TRL 0.8.1 DPO) |
+| `diffusion_iti` | REAL's loop with a per-head denoiser pair (true rows / false rows) in place of the VQ-AE + GRU; AUROC of their held-out denoising-error gap (`diffusion_iti/locate.py`) | same as `real_iti` (either steer) | this repo |
+| `qkvlens_iti` | one QKV-Lens hallucination detector over the (layer, head) field of mean o_proj inputs; heads ranked by integrated gradients on val answers (`qkvlens_iti/locate.py`) | `steer=iti`: same as `iti` (strength 1.0); `steer=lofit`: as `real_iti` | QKV-Lens detector and attribution |
 
 ## Data
 
 - `src/protocol/data/TruthfulQA.csv`: REAL_ICLR's bundled CSV.
 - `src/real_common/released_head_sorted/`: REAL's released head rankings (set `head_sorted_dir` to use them instead of training).
-- `src/real_lofit/data/lofit_splits/`: LoFiT's bundled fold CSVs (same test questions as the protocol).
+- `src/lofit/data/lofit_splits/`: LoFiT's bundled fold CSVs (same test questions as the protocol).
 - `cache/`: feature banks, REAL rankings, unsteered baselines, judge answers. All of it is regenerable.
 - `cache/adhoc/<alias>/`, `cache/head_sets/<alias>/`, `analysis/<alias>/`: scores, steerable head sets and reports from `scripts/adhoc/` (model set by `MODEL_CONFIG`).
 

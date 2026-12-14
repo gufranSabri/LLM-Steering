@@ -7,7 +7,7 @@ import importlib
 
 from src.config import load_config
 
-METHODS = ("iti", "real_iti", "real_lofit")
+METHODS = ("iti", "real_iti", "diffusion_iti", "qkvlens_iti")
 
 
 def main():

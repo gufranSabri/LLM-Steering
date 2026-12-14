@@ -192,7 +192,7 @@ def steerable(keys: list, folds: list) -> list:
         if not run_metrics(STEERED[key][1]).exists():
             continue
         if any(set_heads(key, f)[3] is None for f in folds):
-            print(f"  skipping {STEERED[key][0]}: the head scores its strengths came from are gone")
+            print(f"  skipping {STEERED[key][0]}: its additive push can't be rebuilt (LoFiT run, or its score file is gone)")
             continue
         keep.append(key)
     return keep

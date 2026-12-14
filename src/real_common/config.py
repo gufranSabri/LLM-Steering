@@ -6,7 +6,6 @@ from dataclasses import dataclass
 @dataclass
 class RealRankingConfig:
     # OneForAll.py as run in the README: --codebook 32 --units 8 --c_loss_scale 0.001 --epochs_vq 20 --epochs_gru 10 --batch_size 32.
-    num_heads: int = 48
     codebook: int = 32
     units: int = 8
     per_ratio: float = 0.0
@@ -21,8 +20,6 @@ class RealRankingConfig:
     ranking_model_name: str = ""
 
     def validate(self) -> None:
-        if self.num_heads < 1:
-            raise ValueError("num_heads must be >= 1")
         if self.codebook < 1 or self.units < 1:
             raise ValueError("codebook and units must be >= 1")
         if self.epochs_vq < 1 or self.epochs_gru < 1:

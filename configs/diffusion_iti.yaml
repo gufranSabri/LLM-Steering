@@ -1,0 +1,19 @@
+diffusion_iti:
+  steer: iti                   # iti: mass-mean push (alpha, strength); lofit: REAL_LoFiT's DPO-tuned per-head bias
+  num_heads: 0                 # 0 -> each steer's original count: 48 (iti), 32 (lofit)
+  alpha: 15.0                  # iti only
+  adaptive_strength: true      # iti only: s/s_max like real_iti (scores are AUROCs)
+  dpo_beta: 0.5                # lofit only, as lofit_trainer.py --lofit_component v --lr 1e-2 --train_batch 8 --num_epoch 5
+  sigma_v: 0.001
+  bias_lr: 0.01
+  bias_epochs: 5
+  bias_batch_size: 8
+
+  hidden: 128
+  epochs: 20
+  batch_size: 32
+  lr: 0.001
+  sigma_min: 0.1
+  sigma_max: 1.0
+  eval_levels: 5               # noise levels the held-out gap is summed over, evenly spaced sigma_min..sigma_max
+  num_workers: 0               # 0 -> every CPU; speed only

@@ -136,7 +136,7 @@ def _train(model, tokenizer, heads, head_dim, train_frame, beta, sigma_v, lr, ep
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: max(0.0, float(total_steps - step) / float(max(1, total_steps))))
 
     model.train()
-    for epoch in progress(range(epochs), desc="real_lofit: DPO bias tuning", ncols=100):
+    for epoch in progress(range(epochs), desc="lofit: DPO bias tuning", ncols=100):
         # accelerate's SeedableRandomSampler: randperm with a generator seeded initial_seed + epoch.
         generator = torch.Generator()
         generator.manual_seed(seed + epoch)
