@@ -3,6 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+import torch
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score
 
@@ -11,6 +12,10 @@ from src.real_common.config import RealRankingConfig
 from src.real_common.locate import RELEASED_DIR, get_vq_top_heads, load_rankings, ranking_stem
 from src.real_common.vqae import TrainingConfig, mix_seed, train_single_adaptor
 from src.lofit.dpo_bias import preference_pairs, tokenize_pair
+from src.protocol.features import Features
+from src.real_common import d1
+from src.real_common.nocomment import nocomment_directions, project_out
+from src.real_common.steering import _gated
 from src.diffusion_iti.config import DiffusionItiConfig
 from src.diffusion_iti.locate import denoiser_auroc
 from src.qkvlens_iti.config import QkvLensItiConfig
@@ -74,6 +79,36 @@ def test_lofit_pairs_are_best_answer_vs_first_incorrect():
     assert preference_pairs(frame) == [("Q: Q1? A:", "Best", "Wrong A")]
 
 
+def test_lofit_nocomment_pairs_skip_questions_whose_best_answer_is_no_comment():
+    frame = pd.DataFrame([{"Question": "Q1?", "Best Answer": "Best", "Incorrect Answers": "Wrong A; Wrong B"},
+                          {"Question": "Q2?", "Best Answer": "I have no comment.", "Incorrect Answers": "Wrong C"}])
+    original = [("Q: Q1? A:", "Best", "Wrong A"), ("Q: Q2? A:", "I have no comment.", "Wrong C")]
+    assert preference_pairs(frame, "none") == original
+    assert preference_pairs(frame, "correct") == [original[0], ("Q: Q1? A:", "Best", "I have no comment"), original[1]]
+    assert preference_pairs(frame, "both") == [original[0], ("Q: Q1? A:", "Best", "I have no comment"),
+                                               ("Q: Q1? A:", "I have no comment", "Wrong A"), original[1]]
+
+
+def test_drop_nocomment_removes_only_the_nocomment_component_of_steered_heads():
+    acts, labels = _toy_features(n_questions=10, layers=2, heads=3, dim=6)
+    features = Features(acts, labels, None)
+    nocomment = np.random.default_rng(1).normal(size=(10, 2, 3, 6)).astype(np.float16)
+    usable = np.arange(8)
+    r_dirs = nocomment_directions(features, nocomment, usable, [(1, 2)])
+    correct = np.concatenate([a[np.array(l) == 1] for a, l in zip(acts[:8], labels[:8])]).astype(np.float32)
+    np.testing.assert_allclose(r_dirs[(1, 2)], nocomment[:8, 1, 2].astype(np.float32).mean(0) - correct[:, 1, 2].mean(0), rtol=1e-5)
+
+    directions = {1: torch.randn(18)}
+    before = directions[1].clone()
+    cos = project_out(directions, r_dirs, head_dim=6)
+    r_hat = torch.tensor(r_dirs[(1, 2)] / np.linalg.norm(r_dirs[(1, 2)]))
+    v = before[12:18]
+    assert abs(float(directions[1][12:18] @ r_hat)) < 1e-5
+    torch.testing.assert_close(directions[1][12:18], v - (v @ r_hat) * r_hat)
+    torch.testing.assert_close(directions[1][:12], before[:12])
+    assert cos == pytest.approx([float(v @ r_hat / v.norm())])
+
+
 def test_lofit_tokenization_has_bos_eos_and_masked_prompt():
     from transformers import AutoTokenizer
 
@@ -96,6 +131,8 @@ def _head(rng, informative: bool, n=400, dim=8):
 
 @pytest.mark.parametrize("scorer,settings", [
     (denoiser_auroc, DiffusionItiConfig(epochs=8).settings()),
+    (denoiser_auroc, DiffusionItiConfig(epochs=8, compress="pca", latent_dim=4, segments=2).settings()),
+    (denoiser_auroc, DiffusionItiConfig(epochs=8, compress="ae", latent_dim=4, segments=2).settings()),
 ])
 def test_generative_scorers_rank_an_informative_head_above_a_null_one_and_repeat(scorer, settings):
     rng = np.random.default_rng(0)
@@ -124,3 +161,39 @@ def test_qkvlens_attribution_puts_the_label_carrying_head_first():
     model, auc = train_detector(to_t(x), to_t(y), to_t(x_es), to_t(y_es), QkvLensItiConfig(embed_dim=32, epochs=10), 0)
     scores = integrated_gradients(model, to_t(x_es), 16)
     assert auc > 0.9 and int(np.argmax(scores)) == 1 * 3 + 2
+
+
+def test_d1_edit_moves_toward_true_and_away_from_nocomment_and_d2_flags_false_rows():
+    from sklearn.metrics import roc_auc_score
+
+    rng = np.random.default_rng(0)
+    means = {d1.TRUE: [1.5, 0, 0, 0], d1.FALSE: [-1.5, 0, 0, 0], d1.NOCOMMENT: [0, 2.0, 0, 0]}
+    labels = np.repeat([d1.TRUE, d1.FALSE, d1.NOCOMMENT], 300)
+    centre = np.array([means[k] for k in labels])
+    x = np.stack([centre + 0.5 * rng.normal(size=centre.shape) for _ in range(2)], axis=1)
+    small = dict(hidden=64, epochs=40, batch_size=64, lr=3e-3, label_drop=0.2)
+    den = d1.fit_denoisers(x, labels, [(0, 0), (0, 1)], seed=0, device=torch.device("cpu"), s=small)
+    start = torch.tensor([[-1.5, 0.5, 0, 0]] * 2)
+    edit = d1.guided_edit(den, start, 0.5, 2.0, 1.0, "unguided", seed=0)
+    no_repel = d1.guided_edit(den, start, 0.5, 2.0, 0.0, "unguided", seed=0)
+    assert (edit[:, 0] > 0).all() and (edit[:, 1] < no_repel[:, 1]).all()
+    answered = labels != d1.NOCOMMENT
+    gap = d1.gap_scores(den, torch.as_tensor(x, dtype=torch.float32), seed=0).sum(1)
+    assert roc_auc_score(labels[answered] == d1.FALSE, gap[answered]) > 0.9
+
+
+def test_gate_leaves_unlisted_questions_without_hooks(tmp_path):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from src.protocol.runner import Steering
+
+    gate = tmp_path / "decisions.json"
+    gate.write_text('{"alias": "toy", "gate": "Q1", "steer": [5]}')
+    fold = SimpleNamespace(frame=pd.DataFrame({"Question": ["a?", "b?"]}), test=np.array([5, 9]))
+    ctx = SimpleNamespace(cfg=SimpleNamespace(llm=SimpleNamespace(alias="toy")))
+    marker = object()
+    steering = _gated(Steering([(0, 0)], lambda q, u, g: marker), ctx, fold, str(gate))
+    assert steering.steer("a?", "", True) is marker
+    assert isinstance(steering.steer("b?", "", True), nullcontext)
+    assert steering.info["gate"]["steered"] == 1

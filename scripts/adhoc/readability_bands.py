@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import numpy as np
 
-from model_ctx import CACHE, HEAD_SETS, run_metrics, save_report, write_head_set
+from model_ctx import CACHE, HEAD_SETS, MODEL_CONFIG, run_metrics, save_report, write_head_set
 from real_ablations import ITI_RUN, REAL_RUN, TOP_K, actual_heads
 from study_heads import OUT_DIR as STUDY_DIR, STEERED, load_scores, run_heads
 
@@ -105,7 +105,7 @@ def main():
 
     print(f"\nHead sets written to {HEAD_SETS}/read*. Steering runs (alpha 15, strength 1.0, like the other head-set runs):")
     for name, _ in BANDS:
-        print(f"bash scripts/run.sh real_iti {run_metrics(RUNS[name]).parent.name} "
+        print(f"bash scripts/run.sh {MODEL_CONFIG.stem} real_iti {run_metrics(RUNS[name]).parent.name} "
               f"--set real_iti.head_sorted_dir={HEAD_SETS}/read{name.replace('_', '')} --set real_iti.adaptive_strength=false")
 
 

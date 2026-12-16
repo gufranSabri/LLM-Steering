@@ -138,7 +138,7 @@ def main():
     print("\n∩ = heads shared with the 48 each run steered with (REAL, ITI, shape) or with R0's top 48. "
           "ρ = Spearman over all heads. Group AUC = chance a REAL-only head scores higher (0.5 = no difference).")
     print("\nTo steer with the paper's GRU: python3 scripts/adhoc/export_head_sets.py ar=real_autoregressive:AR, then "
-          "bash scripts/run.sh real_iti real_iti_ar_<tag> --set real_iti.head_sorted_dir=cache/head_sets/<alias>/ar")
+          "bash scripts/run.sh <model> real_iti real_iti_ar_<tag> --set real_iti.head_sorted_dir=cache/head_sets/<alias>/ar")
 
 
 if __name__ == "__main__":

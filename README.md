@@ -5,11 +5,10 @@ Inference-time steering methods for TruthfulQA, all evaluated under one shared p
 ## Running
 
 ```bash
-bash scripts/run.sh <method> <run_name> [--set section.key=value ...]
-bash scripts/run.sh iti iti_qwen_instruct
-bash scripts/run.sh real_iti real_iti_qwen_instruct --set protocol.seed=43
-bash scripts/run.sh real_iti real_lofit_qwen_instruct --set real_iti.steer=lofit
-MODEL_CONFIG=configs/models/llama_7b.yaml bash scripts/run.sh iti iti_llama7b
+bash scripts/run.sh <model> <method> <run_name> [--set section.key=value ...]
+bash scripts/run.sh qwen2.5_7b_instruct iti iti_qwen_instruct
+bash scripts/run.sh qwen2.5_7b_instruct real_iti real_iti_qwen_instruct --set protocol.seed=43
+bash scripts/run.sh llama2_7b real_iti real_lofit_llama2_7b --set real_iti.steer=lofit
 python3 scripts/collect_results.py   # every runs/*/metrics.json -> runs/results.csv
 ```
 
@@ -17,11 +16,15 @@ Methods: `iti`, `real_iti`, `diffusion_iti`, `qkvlens_iti`. A run is skipped if 
 
 Every method except `iti` takes `steer`: `iti` (default) pushes the top heads along the mass-mean direction (`alpha`, `adaptive_strength`); `lofit` instead trains one bias per head with LoFiT's DPO (`dpo_beta`, `sigma_v`, `bias_lr`, `bias_epochs`, `bias_batch_size`). `num_heads: 0` means each steer's original count, 48 for `iti` and 32 for `lofit`. `real_iti` with `steer=lofit` is REAL_LoFiT, which used to be the separate method `real_lofit`.
 
+Two options aimed at "I have no comment" answers, off by default and in neither REAL nor LoFiT: `nocomment_pairs` (`lofit` only) adds the preference pair "best answer ≻ I have no comment" for every training question whose best answer is not "I have no comment" (`correct`), and optionally "I have no comment ≻ first incorrect answer" too (`both`); `drop_nocomment` (`iti` only) removes from each head's push its component along that head's "I have no comment" direction, the mean activation for "Q: … A: I have no comment." minus the mean over correct answers on train+val questions (`real_common/nocomment.py`, one extra feature bank per model).
+
+`steer=d1` (not in REAL) keeps REAL's top 48 heads and `iti`'s magnitude (`alpha`, `adaptive_strength`, std of the tuning activations along the push) but gives every question its own direction (`real_common/d1.py`). Per head, a denoiser conditioned on true / false / "I have no comment" is fit on the o_proj inputs at the end of TruthfulQA's reference answers in the generation prompt. The question's unsteered answer is read the same way, noised to `d1_t_star`, and denoised once with guidance toward true (`d1_w_true`) and away from "I have no comment" (`d1_w_nocomment`) and once without; the difference is the direction (`d1_edit=original` uses guided minus the activation instead). `gate_file` (any steer) steers only the questions listed in a decisions file from `scripts/adhoc/gate_test.py`; the rest run with no hooks.
+
 ## Configs
 
 - `configs/default.yaml` holds the model and the `protocol` section (folds, seed, token budget, `probe_data_fraction`, judge). It is shared by every method, which is what makes runs comparable.
 - `configs/<method>.yaml` holds only that method's own settings (head budget, alpha, ...).
-- `configs/models/<alias>.yaml` swaps the model.
+- `configs/models/<model>.yaml` defines each model; `run.sh`'s first argument names one (e.g. `llama2_7b`).
 - `--set section.key=value` overrides anything, e.g. `--set protocol.probe_data_fraction=0.5` or `--set iti.alpha=20`.
 
 `probe_data_fraction` is the fraction of training data each method's head-selection model sees: ITI's probes (first fraction of rows, as REAL's release does with 0.5) and REAL's VQ-AE + GRU scorer (REAL's own `data_p`).

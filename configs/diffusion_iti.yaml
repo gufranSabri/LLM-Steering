@@ -16,4 +16,7 @@ diffusion_iti:
   sigma_min: 0.1
   sigma_max: 1.0
   eval_levels: 5               # noise levels the held-out gap is summed over, evenly spaced sigma_min..sigma_max
+  compress: none               # none | pca | ae: squeeze each head to latent_dim dims first (unsupervised), then denoise that
+  latent_dim: 16
+  segments: 1                  # cut the (compressed) head into this many blocks, each with its own true/false denoiser pair
   num_workers: 0               # 0 -> every CPU; speed only

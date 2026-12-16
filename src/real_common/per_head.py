@@ -17,7 +17,7 @@ import torch
 from src._vendor.logger import get_logger
 from src._vendor.progress import progress
 from src.protocol.runner import run_method
-from src.real_common.steering import STEER_FIELDS, SteerConfig, build_steering
+from src.real_common.steering import STEER_FIELDS, SteerConfig, build_steering, prepare_steer
 from src.real_common.vqae import mix_seed
 
 log = get_logger(__name__)
@@ -112,9 +112,9 @@ def run_ranked(cfg, run_name: str, rank: Callable) -> dict:
     m = cfg.method
 
     def prepare(ctx):
-        if m.steer == "iti":
-            ctx.features()
-        return [rank(ctx, fold) for fold in ctx.folds]
+        rankings = [rank(ctx, fold) for fold in ctx.folds]
+        prepare_steer(ctx, m, rankings)
+        return rankings
 
     def build(ctx, fold, rankings, lm):
         return build_steering(ctx, fold, rankings, lm, m)

@@ -4,16 +4,16 @@ from __future__ import annotations
 
 from src.protocol.runner import run_method
 from src.real_common.locate import ensure_rankings
-from src.real_common.steering import build_steering
+from src.real_common.steering import build_steering, prepare_steer
 
 
 def run(cfg, run_name: str) -> dict:
     m = cfg.method
 
     def prepare(ctx):
-        if m.steer == "iti":
-            ctx.features()
-        return [ensure_rankings(ctx, fold, m) for fold in ctx.folds]
+        rankings = [ensure_rankings(ctx, fold, m) for fold in ctx.folds]
+        prepare_steer(ctx, m, rankings)
+        return rankings
 
     def build(ctx, fold, rankings, lm):
         return build_steering(ctx, fold, rankings, lm, m)

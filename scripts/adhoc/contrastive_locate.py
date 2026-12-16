@@ -211,7 +211,7 @@ def main():
           "of score variance explained by layer alone. Warning signs from past runs: heavy overlap with ITI's heads, or ρ with "
           "ITI around 0.5 or more, preceded bad steering in all three cases seen so far.")
     print("Steer one: python3 scripts/adhoc/export_head_sets.py <name>=contrastive_locate:<e.g. two_wq>, then "
-          "bash scripts/run.sh real_iti <run_name> --set real_iti.head_sorted_dir=cache/head_sets/<alias>/<name> "
+          "bash scripts/run.sh <model> real_iti <run_name> --set real_iti.head_sorted_dir=cache/head_sets/<alias>/<name> "
           "--set real_iti.adaptive_strength=false")
 
 

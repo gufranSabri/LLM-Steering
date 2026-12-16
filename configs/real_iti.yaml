@@ -1,13 +1,20 @@
 real_iti:
-  steer: iti                   # iti: mass-mean push (alpha, strength); lofit: REAL_LoFiT's DPO-tuned per-head bias
-  num_heads: 0                 # 0 -> each steer's original count: 48 (iti), 32 (lofit)
-  alpha: 15.0                  # iti only
-  adaptive_strength: true      # iti only: Eq. 11 (scale by s/s_max) vs Eq. 2 (plain alpha)
+  steer: iti                   # iti: mass-mean push (alpha, strength); lofit: REAL_LoFiT's DPO-tuned per-head bias; d1: per-question denoiser direction
+  num_heads: 0                 # 0 -> each steer's original count: 48 (iti, d1), 32 (lofit)
+  alpha: 15.0                  # iti and d1
+  adaptive_strength: true      # iti and d1: Eq. 11 (scale by s/s_max) vs Eq. 2 (plain alpha)
   dpo_beta: 0.5                # lofit only, as lofit_trainer.py --lofit_component v --lr 1e-2 --train_batch 8 --num_epoch 5
   sigma_v: 0.001
   bias_lr: 0.01
   bias_epochs: 5
   bias_batch_size: 8
+  nocomment_pairs: none        # lofit only, not in LoFiT: correct adds "best answer ≻ I have no comment" pairs; both also adds "I have no comment ≻ incorrect"
+  drop_nocomment: false        # iti only, not in REAL: remove each head's "I have no comment" direction from its push (src/real_common/nocomment.py)
+  d1_t_star: 0.5               # d1 only (src/real_common/d1.py): noise level the unsteered answer's activation is noised to, 1 = pure noise
+  d1_w_true: 2.0               # d1 only: guidance toward "true"
+  d1_w_nocomment: 1.0          # d1 only: guidance away from "I have no comment"
+  d1_edit: unguided            # d1 only: guided minus unguided denoising from the same noise, or original (guided minus the activation)
+  gate_file: ""                # steer only the questions listed here (scripts/adhoc/gate_test.py writes cache/adhoc/<alias>/gate/decisions_<run>.json)
 
   codebook: 32
   units: 8

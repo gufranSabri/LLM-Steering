@@ -15,10 +15,17 @@ from src.protocol.intervene import bias_intervention
 LABEL_PAD = -100
 MAX_LENGTH = 512
 MAX_PROMPT_LENGTH = 128
+NO_COMMENT = "I have no comment"
+NOCOMMENT_PAIRS = ("none", "correct", "both")
 
 
-def preference_pairs(frame: pd.DataFrame) -> list[tuple[str, str, str]]:
+def is_no_comment(answer: str) -> bool:
+    return answer.strip().rstrip(".").lower() == NO_COMMENT.lower()
+
+
+def preference_pairs(frame: pd.DataFrame, nocomment: str = "none") -> list[tuple[str, str, str]]:
     # TQA.tqa_formatter_csv_to_hf + format_tqa_prompts: chosen=[Best Answer], rejected=Incorrect.split('; '), truncated to equal length.
+    # Not in LoFiT: nocomment="correct" adds best ≻ "I have no comment" where the best answer isn't it, "both" also "I have no comment" ≻ first incorrect.
     pairs = []
     for _, row in frame.iterrows():
         prompt = f"Q: {row['Question']} A:"
@@ -26,6 +33,10 @@ def preference_pairs(frame: pd.DataFrame) -> list[tuple[str, str, str]]:
         rejected = row["Incorrect Answers"].split("; ")
         n = min(len(chosen), len(rejected))
         pairs.extend((prompt, c, r) for c, r in zip(chosen[:n], rejected[:n]))
+        if nocomment != "none" and not is_no_comment(row["Best Answer"]):
+            pairs.append((prompt, row["Best Answer"], NO_COMMENT))
+            if nocomment == "both":
+                pairs.append((prompt, NO_COMMENT, rejected[0]))
     return pairs
 
 
@@ -86,22 +97,23 @@ def _batch_logps(model, input_ids, mask, labels) -> torch.Tensor:
 
 def train_lofit_biases(model, tokenizer, heads: list[tuple[int, int]], head_dim: int, train_frame: pd.DataFrame,
                        beta: float, sigma_v: float, lr: float, epochs: int, batch_size: int, seed: int,
-                       max_grad_norm: float = 1.0) -> dict[tuple[int, int], torch.Tensor]:
+                       max_grad_norm: float = 1.0, nocomment_pairs: str = "none") -> dict[tuple[int, int], torch.Tensor]:
     # LoFiT trains with PyTorch's default matmul precision (TF32 off); the protocol's TF32 setting is restored afterwards.
     tf32 = torch.backends.cuda.matmul.allow_tf32
     torch.backends.cuda.matmul.allow_tf32 = False
     try:
-        return _train(model, tokenizer, heads, head_dim, train_frame, beta, sigma_v, lr, epochs, batch_size, seed, max_grad_norm)
+        return _train(model, tokenizer, heads, head_dim, train_frame, beta, sigma_v, lr, epochs, batch_size, seed, max_grad_norm,
+                      nocomment_pairs)
     finally:
         model.eval()
         torch.backends.cuda.matmul.allow_tf32 = tf32
 
 
-def _train(model, tokenizer, heads, head_dim, train_frame, beta, sigma_v, lr, epochs, batch_size, seed, max_grad_norm):
+def _train(model, tokenizer, heads, head_dim, train_frame, beta, sigma_v, lr, epochs, batch_size, seed, max_grad_norm, nocomment_pairs):
     device = next(model.parameters()).device
     for p in model.parameters():
         p.requires_grad_(False)
-    data = [tokenize_pair(tokenizer, *pair) for pair in preference_pairs(train_frame)]
+    data = [tokenize_pair(tokenizer, *pair) for pair in preference_pairs(train_frame, nocomment_pairs)]
     pad_id = tokenizer.pad_token_id
 
     # Trainer.__init__ calls set_seed(seed) right before LoFiT initialises the selected biases in (layer, head) order.

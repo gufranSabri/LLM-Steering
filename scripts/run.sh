@@ -1,17 +1,27 @@
 #!/bin/bash
-# Runs one method under the shared protocol, skipping it if runs/<run_name>/metrics.json already exists.
+# Runs one method on one model under the shared protocol, skipping it if runs/<run_name>/metrics.json already exists.
 #
-#   bash scripts/run.sh <method> <run_name> [--set section.key=value ...]
-#   MODEL_CONFIG=configs/models/qwen2.5_7b.yaml bash scripts/run.sh iti iti_qwen_base
+#   bash scripts/run.sh <model> <method> <run_name> [--set section.key=value ...]
+#   bash scripts/run.sh llama2_7b iti iti_llama2_7b
+#   bash scripts/run.sh llama2_7b real_iti real_lofit_llama2_7b --set real_iti.steer=lofit
+#
+# <model> is a file name in configs/models/ without .yaml, or a path to a model config.
 set -euo pipefail
 
 export PYTHONPATH="$PWD:${PYTHONPATH:-}"
 
-METHOD=${1:?usage: bash scripts/run.sh <iti|real_iti|diffusion_iti|qkvlens_iti> <run_name> [extra main.py args...]}
-RUN_NAME=${2:?usage: bash scripts/run.sh <method> <run_name> [extra main.py args...]}
-shift 2
+USAGE="usage: bash scripts/run.sh <model> <iti|real_iti|diffusion_iti|qkvlens_iti> <run_name> [--set section.key=value ...]"
+MODEL=${1:?$USAGE}
+METHOD=${2:?$USAGE}
+RUN_NAME=${3:?$USAGE}
+shift 3
 
-MODEL_CONFIG=${MODEL_CONFIG:-configs/models/qwen2.5_7b_instruct.yaml}
+MODEL_CONFIG="configs/models/$MODEL.yaml"
+[[ -f "$MODEL" ]] && MODEL_CONFIG="$MODEL"
+if [[ ! -f "$MODEL_CONFIG" ]]; then
+  echo "[run.sh] unknown model '$MODEL'; available: $(ls configs/models | sed 's/\.yaml$//' | tr '\n' ' ')" >&2
+  exit 1
+fi
 RUNS_ROOT=${RUNS_ROOT:-runs}
 
 if [[ -f "$RUNS_ROOT/$RUN_NAME/metrics.json" ]]; then

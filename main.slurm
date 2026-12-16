@@ -38,30 +38,34 @@ print('CUDA:', ok, '|', torch.cuda.get_device_name() if ok else 'NONE')
 sys.exit(0 if ok else 1)
 "; then
   echo "FATAL: no usable CUDA GPU on this node ($(hostname)) -- aborting before running anything on CPU." >&2
+  nvidia-smi >&2 || true
   exit 1
 fi
 
-# cd /project/6101771/ahmedubc/steer && PYTHONPATH=. python3 scripts/adhoc/real_ablations.py --folds 0 1
+# Llama-2-7B-Chat, one of the two models REAL reports free-form Truth/Info for; resubmitting skips runs that have a metrics.json.
+MODEL=llama2_7b_chat
+export MODEL_CONFIG=configs/models/$MODEL.yaml
+# Every REAL run steers REAL's released heads for this model, the ones behind the paper's numbers.
+RELEASED=(--set real_iti.head_sorted_dir=src/real_common/released_head_sorted --set real_iti.ranking_model_name=llama2-chat-7B)
 
+# bash scripts/run.sh $MODEL iti iti_$MODEL
+# bash scripts/run.sh $MODEL real_iti real_iti_$MODEL "${RELEASED[@]}"
+# bash scripts/run.sh $MODEL real_iti real_lofit_$MODEL "${RELEASED[@]}" --set real_iti.steer=lofit
 
-# export MODEL_CONFIG=configs/models/qwen2.5_7b_instruct.yaml
+# # S1: real_lofit plus "best answer ≻ I have no comment" preference pairs; compare with real_lofit.
+# bash scripts/run.sh $MODEL real_iti real_lofit_nocomment_pairs_$MODEL "${RELEASED[@]}" --set real_iti.steer=lofit --set real_iti.nocomment_pairs=correct
+# # S2: real_iti with each head's "I have no comment" direction removed from its push; compare with real_iti.
+# bash scripts/run.sh $MODEL real_iti real_iti_drop_nocomment_$MODEL "${RELEASED[@]}" --set real_iti.drop_nocomment=true
 
-# bash scripts/run.sh iti iti_qwen_instruct
-# bash scripts/run.sh real_iti real_iti_qwen_instruct_again
-# bash scripts/run.sh real_iti real_lofit_qwen_instruct --set real_iti.steer=lofit
+# python3 scripts/adhoc/nocomment_report.py
 
-# Llama-2-7B: every step skips finished work (runs with a metrics.json, cached scores), so resubmitting resumes; reports in analysis/llama2_7b/.
-export MODEL_CONFIG=configs/models/llama2_7b.yaml
-ALIAS=llama2_7b
-
-# Done in job 8749535 (results in runs/*_llama2_7b, reports in analysis/llama2_7b/); uncomment to redo.
-bash scripts/run.sh iti iti_llama2_7b
-
-bash scripts/run.sh real_iti real_iti_llama2_7b
-bash scripts/run.sh real_iti real_lofit_llama2_7b --set real_iti.steer=lofit
-
-bash scripts/run.sh diffusion_iti diffusion_iti_llama2_7b
-bash scripts/run.sh diffusion_iti diffusion_lofit_llama2_7b --set diffusion_iti.steer=lofit
-
-bash scripts/run.sh qkvlens_iti qkvlens_iti_llama2_7b
-bash scripts/run.sh qkvlens_iti qkvlens_lofit_llama2_7b --set qkvlens_iti.steer=lofit
+# Step 3: Q1 (query/key) vs D2 (diffusion) gates on the saved runs; picks the winner on real_lofit and writes $GATE/decisions_<run>.json.
+GATE=cache/adhoc/$MODEL/gate
+python3 scripts/adhoc/gate_test.py
+# Step 4: D1, a per-question direction on REAL's heads from denoisers guided toward true answers and away from "I have no comment".
+bash scripts/run.sh $MODEL real_iti real_d1_$MODEL "${RELEASED[@]}" --set real_iti.steer=d1
+python3 scripts/adhoc/gate_test.py
+# The winning gate inside full runs: only the questions it picks are steered.
+bash scripts/run.sh $MODEL real_iti real_lofit_gated_$MODEL "${RELEASED[@]}" --set real_iti.steer=lofit --set real_iti.gate_file=$GATE/decisions_real_lofit.json
+bash scripts/run.sh $MODEL real_iti real_d1_gated_$MODEL "${RELEASED[@]}" --set real_iti.steer=d1 --set real_iti.gate_file=$GATE/decisions_real_d1.json
+python3 scripts/adhoc/gate_test.py
