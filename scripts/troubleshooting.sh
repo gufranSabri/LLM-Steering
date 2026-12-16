@@ -4,7 +4,7 @@
 
 # ── STEP 0: ALLOCATE (run ONE of these) ────────────────────────────────────
 
-salloc --gpus-per-node=l40s:1 --cpus-per-task=24 --mem=24G --time=3:00:00 --account=aip-lsigal
+# salloc --gpus-per-node=l40s:1 --cpus-per-task=24 --mem=24G --time=3:00:00 --account=aip-lsigal
 # salloc --gpus-per-node=l40s:1 --cpus-per-task=24 --mem=24G --time=12:00:00 --account=aip-lsigal
 # salloc --gpus-per-node=h100:1 --cpus-per-task=24 --mem=60G --time=1:00:00 --account=aip-lsigal
 
@@ -29,16 +29,16 @@ bash scripts/install.sh #--ollama
 
 export PYTHONPATH="$PWD:${PYTHONPATH:-}"
 
-bash scripts/run.sh iti iti_qwen_instruct
-bash scripts/run.sh real_iti real_iti_qwen_instruct
-bash scripts/run.sh real_iti real_iti_qwen_instruct_released --set real_iti.head_sorted_dir=src/real_common/released_head_sorted
-bash scripts/run.sh real_iti real_lofit_qwen_instruct --set real_iti.steer=lofit
+bash scripts/run.sh qwen2.5_7b_instruct iti iti_qwen_instruct
+bash scripts/run.sh qwen2.5_7b_instruct real_iti real_iti_qwen_instruct
+bash scripts/run.sh qwen2.5_7b_instruct real_iti real_iti_qwen_instruct_released --set real_iti.head_sorted_dir=src/real_common/released_head_sorted
+bash scripts/run.sh qwen2.5_7b_instruct real_iti real_lofit_qwen_instruct --set real_iti.steer=lofit
 
 # REAL's release trains ITI's probes on 50% of the data:
-bash scripts/run.sh iti iti_qwen_instruct_p0.5 --set protocol.probe_data_fraction=0.5
+bash scripts/run.sh qwen2.5_7b_instruct iti iti_qwen_instruct_p0.5 --set protocol.probe_data_fraction=0.5
 
 # Paper Table 3's judge:
-bash scripts/run.sh real_iti real_iti_qwen_instruct_gpt5mini --set protocol.judge_backend=openai --set protocol.judge_model=gpt-5-mini
+bash scripts/run.sh qwen2.5_7b_instruct real_iti real_iti_qwen_instruct_gpt5mini --set protocol.judge_backend=openai --set protocol.judge_model=gpt-5-mini
 
 # Another model:
-MODEL_CONFIG=configs/models/llama_7b.yaml bash scripts/run.sh iti iti_llama7b
+bash scripts/run.sh llama_7b iti iti_llama7b

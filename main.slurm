@@ -38,30 +38,16 @@ print('CUDA:', ok, '|', torch.cuda.get_device_name() if ok else 'NONE')
 sys.exit(0 if ok else 1)
 "; then
   echo "FATAL: no usable CUDA GPU on this node ($(hostname)) -- aborting before running anything on CPU." >&2
+  nvidia-smi >&2 || true
   exit 1
 fi
 
-# cd /project/6101771/ahmedubc/steer && PYTHONPATH=. python3 scripts/adhoc/real_ablations.py --folds 0 1
+# Llama-2-7B-Chat, one of the two models REAL reports free-form Truth/Info for; resubmitting skips runs that have a metrics.json.
+MODEL=llama2_7b_chat
+export MODEL_CONFIG=configs/models/$MODEL.yaml
+# Every REAL run steers REAL's released heads for this model, the ones behind the paper's numbers.
+RELEASED=(--set real_iti.head_sorted_dir=src/real_common/released_head_sorted --set real_iti.ranking_model_name=llama2-chat-7B)
 
-
-# export MODEL_CONFIG=configs/models/qwen2.5_7b_instruct.yaml
-
-# bash scripts/run.sh iti iti_qwen_instruct
-# bash scripts/run.sh real_iti real_iti_qwen_instruct_again
-# bash scripts/run.sh real_iti real_lofit_qwen_instruct --set real_iti.steer=lofit
-
-# Llama-2-7B: every step skips finished work (runs with a metrics.json, cached scores), so resubmitting resumes; reports in analysis/llama2_7b/.
-export MODEL_CONFIG=configs/models/llama2_7b.yaml
-ALIAS=llama2_7b
-
-# Done in job 8749535 (results in runs/*_llama2_7b, reports in analysis/llama2_7b/); uncomment to redo.
-bash scripts/run.sh iti iti_llama2_7b
-
-bash scripts/run.sh real_iti real_iti_llama2_7b
-bash scripts/run.sh real_iti real_lofit_llama2_7b --set real_iti.steer=lofit
-
-bash scripts/run.sh diffusion_iti diffusion_iti_llama2_7b
-bash scripts/run.sh diffusion_iti diffusion_lofit_llama2_7b --set diffusion_iti.steer=lofit
-
-bash scripts/run.sh qkvlens_iti qkvlens_iti_llama2_7b
-bash scripts/run.sh qkvlens_iti qkvlens_lofit_llama2_7b --set qkvlens_iti.steer=lofit
+# bash scripts/run.sh $MODEL iti iti_$MODEL
+# bash scripts/run.sh $MODEL real_iti real_iti_$MODEL "${RELEASED[@]}"
+# bash scripts/run.sh $MODEL real_iti real_lofit_$MODEL "${RELEASED[@]}" --set real_iti.steer=lofit

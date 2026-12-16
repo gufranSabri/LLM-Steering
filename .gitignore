@@ -64,3 +64,5 @@ CLAUDE.md
 reference/
 detectors/
 old_cache/
+# QKV-Lens's own data and runs, left on disk after its code was removed from this repo
+/QKV-Lens/

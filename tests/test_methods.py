@@ -11,10 +11,6 @@ from src.real_common.config import RealRankingConfig
 from src.real_common.locate import RELEASED_DIR, get_vq_top_heads, load_rankings, ranking_stem
 from src.real_common.vqae import TrainingConfig, mix_seed, train_single_adaptor
 from src.lofit.dpo_bias import preference_pairs, tokenize_pair
-from src.diffusion_iti.config import DiffusionItiConfig
-from src.diffusion_iti.locate import denoiser_auroc
-from src.qkvlens_iti.config import QkvLensItiConfig
-from src.qkvlens_iti.locate import head_field, integrated_gradients, train_detector
 
 
 def _toy_features(n_questions=24, layers=2, heads=3, dim=6, seed=0):
@@ -84,43 +80,3 @@ def test_lofit_tokenization_has_bos_eos_and_masked_prompt():
     assert out["chosen_input_ids"][-1] == tokenizer.eos_token_id
     assert sum(1 for x in out["chosen_labels"] if x == -100) in (len(prompt_ids), len(prompt_ids) + 1)
     assert tokenizer.decode([x for x in out["chosen_labels"] if x != -100][:-1]).strip() == "Because."
-
-
-def _head(rng, informative: bool, n=400, dim=8):
-    # True rows have one wider dimension (a shape difference, same mean) when informative; otherwise both classes match.
-    pos, neg = rng.normal(size=(n, dim)), rng.normal(size=(n, dim))
-    if informative:
-        pos[:, 0] *= 3.0
-    return np.concatenate([pos, neg]).astype(np.float32), np.r_[np.ones(n), np.zeros(n)].astype(np.int64)
-
-
-@pytest.mark.parametrize("scorer,settings", [
-    (denoiser_auroc, DiffusionItiConfig(epochs=8).settings()),
-])
-def test_generative_scorers_rank_an_informative_head_above_a_null_one_and_repeat(scorer, settings):
-    rng = np.random.default_rng(0)
-    signal, null = _head(rng, True), _head(rng, False)
-    score = scorer(*signal, 7, settings)
-    assert score == scorer(*signal, 7, settings)
-    assert score > 0.65 and abs(scorer(*null, 7, settings) - 0.5) < 0.1
-
-
-def test_qkvlens_attribution_puts_the_label_carrying_head_first():
-    import torch
-
-    rng = np.random.default_rng(0)
-    acts, labels = [], []
-    for _ in range(80):
-        lab = np.array([1, 1, 0, 0, 0])
-        a = rng.normal(size=(5, 2, 3, 4))
-        a[:, 1, 2] += (lab[:, None] - 0.5) * 2.0
-        acts.append(a.astype(np.float16))
-        labels.append(list(lab))
-    feats = type("F", (), {"separated_acts": acts, "separated_labels": labels})
-    x, y = head_field(feats, range(60))
-    x_es, y_es = head_field(feats, range(60, 80))
-    assert x.shape == (300, 6) and y[:2].tolist() == [0.0, 0.0]
-    to_t = lambda a: torch.as_tensor(a, dtype=torch.float32)
-    model, auc = train_detector(to_t(x), to_t(y), to_t(x_es), to_t(y_es), QkvLensItiConfig(embed_dim=32, epochs=10), 0)
-    scores = integrated_gradients(model, to_t(x_es), 16)
-    assert auc > 0.9 and int(np.argmax(scores)) == 1 * 3 + 2

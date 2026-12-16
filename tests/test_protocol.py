@@ -69,7 +69,7 @@ def test_separate_by_question_matches_row_grouping():
 
 def test_every_method_shares_the_protocol_section():
     configs = {}
-    for method in ("iti", "real_iti", "diffusion_iti", "qkvlens_iti"):
+    for method in ("iti", "real_iti"):
         module = __import__(f"src.{method}.config", fromlist=["METHOD_CONFIG"])
         configs[method] = load_config(method, module.METHOD_CONFIG, f"configs/{method}.yaml",
                                       set_args=["protocol.probe_data_fraction=0.5"])

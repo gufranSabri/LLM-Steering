@@ -1,5 +1,4 @@
-# Every steered run of this model side by side: metrics, head-set spread, overlap with REAL's and ITI's heads, and for methods that
-# cache their full ranking (cache/<method>/), how it correlates with REAL's and ITI's scores.
+# Every steered run of this model side by side: metrics, head-set spread, and overlap with REAL's and ITI's heads.
 
 from __future__ import annotations
 
@@ -12,23 +11,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import numpy as np
-from scipy.stats import spearmanr
 
-from model_ctx import ALIAS, CACHE, ITI_RUN, REAL_RUN, RUN_TAG, real_scores, save_report
-from study_heads import load_scores
-
-RANKED = ("diffusion_iti", "qkvlens_iti")
+from model_ctx import ITI_RUN, REAL_RUN, RUN_TAG, save_report
 
 
 def run_heads(metrics: dict, fold: int) -> set:
     return {tuple(h) for h in metrics["folds"][fold]["heads"]}
-
-
-def method_scores(method: str, fold: int) -> tuple[dict, Path] | None:
-    files = sorted(Path("cache", method).glob(f"{ALIAS}_fold{fold}_*.json"), key=lambda p: p.stat().st_mtime)
-    if not files:
-        return None
-    return {tuple(lh): s for lh, s in json.loads(files[-1].read_text())["scores"]}, files[-1]
 
 
 def main():
@@ -59,32 +47,8 @@ def main():
               f"{m['info_pct_steered']:6.1f} {m['true_info_pct_steered']:6.1f} {m['hallucination_rate_steered']:7.3f} "
               f"{m.get('judge_failures', 0):5d} {layers:>7s} {max_l:>6s} {shared(real):>7s} {shared(iti):>7s}")
 
-    abl = CACHE / "real_ablation"
-    print(f"\n=== full rankings of the new methods vs REAL and ITI, per fold {'/'.join(map(str, args.folds))} ===")
-    print(f"  {'method':16s} {'ρ REAL':>11s} {'ρ ITI':>11s} {'median':>13s} {'top-48 score':>13s}  scores file")
-    for method in RANKED:
-        rows = []
-        for f in args.folds:
-            found = method_scores(method, f)
-            if found is None:
-                break
-            scores, path = found
-            keys = sorted(scores)
-            vec = np.array([scores[k] for k in keys])
-            ref_real = real_scores(f)
-            rho_real = spearmanr(vec, [ref_real[k] for k in keys])[0]
-            rho_iti = (spearmanr(vec, [load_scores(abl / f"fold{f}.json")["ITI"][k] for k in keys])[0]
-                       if (abl / f"fold{f}.json").exists() else float("nan"))
-            rows.append((rho_real, rho_iti, np.median(vec), np.sort(vec)[-48], path))
-        if len(rows) != len(args.folds):
-            print(f"  {method:16s} not scored yet")
-            continue
-        fmt = lambda i, spec: "/".join(format(r[i], spec) for r in rows)
-        print(f"  {method:16s} {fmt(0, '.2f'):>11s} {fmt(1, '.2f'):>11s} {fmt(2, '.3g'):>13s} {fmt(3, '.3g'):>13s}  {rows[-1][4]}")
-
     print("\nlayers / max/L = layers the 48 heads span and the most heads in one layer, per fold. ∩ = heads shared with real_iti's "
-          "and iti's steered heads, per fold. fail = judge queries that failed and were scored as defaults. ρ = Spearman over all "
-          "heads with REAL's ranking (the one real_iti steered with) and ITI's probe accuracy.")
+          "and iti's steered heads, per fold. fail = judge queries that failed and were scored as defaults.")
 
 
 if __name__ == "__main__":

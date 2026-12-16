@@ -1,4 +1,4 @@
-# The model the adhoc analyses run on (MODEL_CONFIG, as in scripts/run.sh) and every path that depends on it.
+# The model the adhoc analyses run on (env MODEL_CONFIG=configs/models/<model>.yaml) and every path that depends on it.
 
 from __future__ import annotations
 
