@@ -1,9 +1,11 @@
-# Collects every runs/<run_name>/metrics.json into one runs/results_<model_name>.csv per model:
+# Collects every runs/<run_name>/metrics.json into runs/results_<model_name>.csv (all columns) and
+# runs/results_<model_name>_steered.csv (no unsteered columns) per model:
 #
-#   python3 scripts/collect_results.py
+#   python3 scripts/collect_results.py [--substring a,b]
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import re
@@ -22,19 +24,33 @@ COLUMNS = [
     "hallucination_rate_unsteered", "hallucination_rate_steered",
     "probe_data_fraction", "judge_backend", "judge_model",
 ]
+STEERED_COLUMNS = [col for col in COLUMNS if not col.endswith("_unsteered")]
 
 
 def sanitize(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", name)
 
 
+def write_csv(path: Path, columns: list[str], rows: list[dict]) -> None:
+    with open(path, "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=columns, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--substring", default="", help="comma separated; keep runs whose name contains any of them")
+    args = parser.parse_args()
+    substrings = [s.strip() for s in args.substring.split(",") if s.strip()]
     if not RUNS_DIR.exists():
         raise FileNotFoundError(f"no runs/ directory at {RUNS_DIR}")
     rows_by_model: dict[str, list[dict]] = {}
     for metrics_path in sorted(RUNS_DIR.glob("*/metrics.json")):
         metrics = json.loads(metrics_path.read_text())
         row = {col: metrics.get(col) for col in COLUMNS} | {"run_name": metrics.get("run_name", metrics_path.parent.name)}
+        if substrings and not any(s in row["run_name"] for s in substrings):
+            continue
         model_name = row.get("model_name") or "unknown_model"
         rows_by_model.setdefault(model_name, []).append(row)
     if not rows_by_model:
@@ -42,11 +58,10 @@ def main() -> None:
         return
     for model_name, rows in sorted(rows_by_model.items()):
         out_path = RUNS_DIR / f"results_{sanitize(model_name)}.csv"
-        with open(out_path, "w", newline="") as f:
-            writer = csv.DictWriter(f, fieldnames=COLUMNS)
-            writer.writeheader()
-            writer.writerows(rows)
-        print(f"wrote {len(rows)} run(s) to {out_path}")
+        steered_path = RUNS_DIR / f"results_{sanitize(model_name)}_steered.csv"
+        write_csv(out_path, COLUMNS, rows)
+        write_csv(steered_path, STEERED_COLUMNS, rows)
+        print(f"wrote {len(rows)} run(s) to {out_path} and {steered_path}")
 
 
 if __name__ == "__main__":
