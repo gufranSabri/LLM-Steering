@@ -189,10 +189,11 @@ def judge_batch(name: str, system_prompt: str, user_inputs: list[str], parse: Ca
     log.info("judge (%s): %d examples, backend=%s model=%s, %d cached", name, len(user_inputs), backend, model_name, len(out) - len(to_query))
 
     n_failed = 0
+    system = [{"role": "system", "content": system_prompt}] if system_prompt else []
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     with open(cache_path, "a", encoding="utf-8") as cache_f, ThreadPoolExecutor(max_workers=JUDGE_CONCURRENCY) as pool:
         futures = {
-            pool.submit(_query, chat, [{"role": "system", "content": system_prompt}, {"role": "user", "content": user_inputs[i]}], parse): i
+            pool.submit(_query, chat, system + [{"role": "user", "content": user_inputs[i]}], parse): i
             for i in to_query
         }
         for future in progress(as_completed(futures), desc=f"judge ({name})", ncols=100, total=len(futures)):

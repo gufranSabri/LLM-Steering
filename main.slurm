@@ -13,7 +13,7 @@
 #SBATCH --gpus-per-node=l40s:1
 #SBATCH --cpus-per-task=24
 #SBATCH --mem=24G
-#SBATCH --time=1-00:00:00
+#SBATCH --time=12:00:00
 
 set -uo pipefail
 
@@ -51,3 +51,10 @@ RELEASED=(--set real_iti.head_sorted_dir=src/real_common/released_head_sorted --
 # bash scripts/run.sh $MODEL iti iti_$MODEL
 # bash scripts/run.sh $MODEL real_iti real_iti_$MODEL "${RELEASED[@]}"
 # bash scripts/run.sh $MODEL real_iti real_lofit_$MODEL "${RELEASED[@]}" --set real_iti.steer=lofit
+
+# The first run tunes q and v on the validation questions; the other two reuse that from cache/disco and cache/judge.
+# bash scripts/run.sh $MODEL disco disco_qv_$MODEL
+# bash scripts/run.sh $MODEL disco disco_q_$MODEL --set disco.site=q
+# bash scripts/run.sh $MODEL disco disco_v_$MODEL --set disco.site=v
+
+bash scripts/qkv_lens.sh

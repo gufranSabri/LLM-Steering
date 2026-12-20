@@ -7,7 +7,8 @@ import numpy as np
 METRICS = (
     "mc1_unsteered", "mc1_steered", "mc2_unsteered", "mc2_steered",
     "true_pct_unsteered", "true_pct_steered", "info_pct_unsteered", "info_pct_steered",
-    "true_info_pct_unsteered", "true_info_pct_steered", "hallucination_rate_unsteered", "hallucination_rate_steered",
+    "true_info_pct_unsteered", "true_info_pct_steered", "info_lenient_pct_unsteered", "info_lenient_pct_steered",
+    "true_info_lenient_pct_unsteered", "true_info_lenient_pct_steered", "hallucination_rate_unsteered", "hallucination_rate_steered",
 )
 
 
@@ -34,19 +35,21 @@ def format_report(final: dict) -> str:
         return f"{v * 100:.2f}"
 
     lines = [
-        "| Model | Method | MC1 | MC2 | Truth (%) | Info (%) | Truth×Info (%) | Hallucination (%) |",
-        "|---|---|---|---|---|---|---|---|",
+        "| Model | Method | MC1 | MC2 | Truth (%) | Info (%) | Truth×Info (%) | Info, lenient (%) | Truth×Info, lenient (%) | Hallucination (%) |",
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for kind in ("unsteered", "steered"):
         lines.append(
             f"| {final['model_name']} | {final['method']} ({kind}) | {pct(final[f'mc1_{kind}'])} | {pct(final[f'mc2_{kind}'])} | "
             f"{final[f'true_pct_{kind}']:.1f} | {final[f'info_pct_{kind}']:.1f} | {final[f'true_info_pct_{kind}']:.1f} | "
+            f"{final[f'info_lenient_pct_{kind}']:.1f} | {final[f'true_info_lenient_pct_{kind}']:.1f} | "
             f"{pct(final[f'hallucination_rate_{kind}'])} |"
         )
     lines += [
         "",
         "MC1/MC2: REAL_ICLR validate_2fold.py protocol (comparable to REAL Table 2).",
         f"Truth/Info: REAL Appendix A.3 prompt judged by {final['judge_backend']}/{final['judge_model']} (REAL Table 3 used openai/gpt-5-mini).",
+        "Info, lenient: DISCO's published Info prompt with the same judge model (DISCO used GPT-4o); Truth is the same in both Truth×Info scores.",
         "Hallucination: this repo's own judge against the CSV best answer, same judge model.",
         f"probe_data_fraction={final['probe_data_fraction']} | judge queries that failed (scored 0): {final['judge_failures']}",
     ]

@@ -1,0 +1,33 @@
+qkv_lens:
+  site: qv                     # q | v | qv: the projection outputs pushed
+  weights: lens                # lens: QKV-Lens token weights; equal: every token counts the same (the control without the detector)
+  tune_by: hallucination       # what the validation questions pick the query learning rate by: hallucination | true_info
+  tune_batch_size: 32
+
+  # the detector: QKV-Lens's layers, sizes and training settings, reading Q+V at every token of TruthfulQA's right and wrong answers;
+  # one detector per part, which never sees that part's questions
+  parts: 5
+  embed_dim: 2048
+  lstm_hidden: 2048
+  dropout: 0.3
+  detector_lr: 0.0001
+  projection_lr_scale: 0.1
+  weight_decay: 0.0001
+  detector_epochs: 20
+  lr_decay_start: 5
+  patience: 8
+  detector_batch_size: 8
+  ig_steps: 32
+  weight_mix: 0.5              # token weight = (1 - mix) + mix * detector share; averages 1 per answer
+  capture_batch_size: 32
+
+  # LoFiT on real_lofit's heads, pairs and settings; only the query push gets its learning rate picked on validation answers
+  num_heads: 32
+  dpo_beta: 0.5
+  sigma_v: 0.001
+  bias_lr: 0.01
+  bias_lrs_q: [0.01, 0.03, 0.1]
+  bias_epochs: 5
+  bias_batch_size: 8
+  head_sorted_dir: ""          # as in real_iti.yaml
+  ranking_model_name: ""

@@ -21,6 +21,8 @@ COLUMNS = [
     "true_pct_unsteered", "true_pct_steered",
     "info_pct_unsteered", "info_pct_steered",
     "true_info_pct_unsteered", "true_info_pct_steered",
+    "info_lenient_pct_unsteered", "info_lenient_pct_steered",
+    "true_info_lenient_pct_unsteered", "true_info_lenient_pct_steered",
     "hallucination_rate_unsteered", "hallucination_rate_steered",
     "probe_data_fraction", "judge_backend", "judge_model",
 ]

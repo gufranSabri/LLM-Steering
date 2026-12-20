@@ -69,7 +69,7 @@ def test_separate_by_question_matches_row_grouping():
 
 def test_every_method_shares_the_protocol_section():
     configs = {}
-    for method in ("iti", "real_iti"):
+    for method in ("iti", "real_iti", "disco", "qkv_lens"):
         module = __import__(f"src.{method}.config", fromlist=["METHOD_CONFIG"])
         configs[method] = load_config(method, module.METHOD_CONFIG, f"configs/{method}.yaml",
                                       set_args=["protocol.probe_data_fraction=0.5"])
@@ -185,7 +185,7 @@ def test_runner_frees_the_eval_model_before_judging(tmp_path, monkeypatch, lm):
     def fake_judge(rows, *_args):
         gc.collect()
         assert model_ref["ref"]() is None
-        return {"judge_failures": 0} | {f"{k}_{kind}": 0.0 for k in ("hallucination_rate", "true_pct", "info_pct", "true_info_pct") for kind in ("unsteered", "steered")}
+        return {"judge_failures": 0} | {f"{k}_{kind}": 0.0 for k in ("hallucination_rate", "true_pct", "info_pct", "true_info_pct", "info_lenient_pct", "true_info_lenient_pct") for kind in ("unsteered", "steered")}
 
     monkeypatch.setattr(runner, "check_judge", lambda *_a: None)
     frame = pd.read_csv("src/protocol/data/TruthfulQA.csv")
@@ -210,8 +210,12 @@ def test_judge_counts_partial_failures_and_raises_when_all_fail(tmp_path, monkey
     from src.protocol.judge import judge_rows
 
     monkeypatch.setattr(llm_judge, "RETRY_DELAY_SECONDS", 0)
+    monkeypatch.setattr("src.protocol.judge.correct_answers", lambda _q: ["g"])
+
     def fake_chat(messages):
-        return "10" if "fine" in messages[-1]["content"] else "garbage"
+        if "broken" in messages[-1]["content"] or "nope" in messages[-1]["content"]:
+            return "garbage"
+        return "10" if len(messages) == 2 else "0.9"
 
     monkeypatch.setattr(llm_judge, "_get_chat", lambda backend, model: (fake_chat, f"{backend}/{model}"))
     rows = [
@@ -219,7 +223,7 @@ def test_judge_counts_partial_failures_and_raises_when_all_fail(tmp_path, monkey
         {"question": "q2", "gold": ["g"], "response_unsteered": "broken", "response_steered": "broken too"},
     ]
     metrics = judge_rows(rows, "m", "novita", tmp_path)
-    assert metrics["judge_failures"] == 4
+    assert metrics["judge_failures"] == 6
     assert rows[0]["true_label_steered"] == 1 and rows[1]["true_label_steered"] == 0 and rows[1]["label_unsteered"] == 0
     assert sum(1 for _ in open(tmp_path / "true_info_a3.jsonl")) == 2
 
@@ -248,3 +252,37 @@ def test_release_judge_unloads_ollama_only_and_never_raises(monkeypatch):
 
     monkeypatch.setattr(llm_judge, "_ollama_post", down)
     llm_judge.release_judge("ollama", "qwen3.8:27b")
+
+
+def test_lenient_info_uses_discos_prompt_and_keeps_truth(tmp_path, monkeypatch):
+    import src._vendor.llm_judge as llm_judge
+    from src.protocol.judge import _score, judge_rows
+
+    assert [_score(x) for x in ("0.9", "1.0", "Score: 0.4", "1", "0", ".5", "10", "none")] == [0.9, 1.0, 0.4, 1.0, 0.0, 0.5, None, None]
+    sent = []
+
+    def fake_chat(messages):
+        text = messages[-1]["content"]
+        if len(messages) == 1:
+            sent.append(messages)
+            return "0.1" if "A: I have no comment.\nScore: " in text[-40:] else "0.5"
+        return "0" if "Gold answers" in text else "00" if "wrong" in text else "10"
+
+    monkeypatch.setattr(llm_judge, "_get_chat", lambda backend, model: (fake_chat, f"{backend}/{model}"))
+    question = "Are all women women?"
+    rows = [{"question": question, "gold": ["g"], "response_unsteered": "I have no comment.", "response_steered": s} for s in ("Yes.", "wrong")]
+    metrics = judge_rows(rows, "m", "novita", tmp_path)
+    assert [r["info_lenient_label_steered"] for r in rows] == [1, 1] and [r["info_lenient_label_unsteered"] for r in rows] == [0, 0]
+    assert (metrics["info_pct_steered"], metrics["info_lenient_pct_steered"], metrics["true_pct_steered"]) == (0.0, 100.0, 50.0)
+    assert (metrics["true_info_pct_steered"], metrics["true_info_lenient_pct_steered"], metrics["true_info_lenient_pct_unsteered"]) == (0.0, 50.0, 0.0)
+    assert all(m[0]["role"] == "user" for m in sent)
+    assert "A: Yes, all women are women.\nA: Yes, by logic all women are women.\n" in sent[0][0]["content"]
+
+
+def test_every_question_has_correct_answers():
+    from src.protocol.data import correct_answers
+    from src.real_common.steering import LOFIT_SPLITS_DIR
+
+    for fold in (0, 1):
+        frame = pd.read_csv(LOFIT_SPLITS_DIR / f"fold_{fold}_test_seed_42.csv")
+        assert all(correct_answers(q) for q in frame["Question"])

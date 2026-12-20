@@ -1,9 +1,9 @@
 # Per-head hooks: REAL_ICLR's pyvene ITI_Intervener (additive, on the o_proj input or q_proj output) and LoFiT's per-head bias
-# on the o_proj input (attn_output = (A+1)*z + v, A=0).
+# on the o_proj input (attn_output = (A+1)*z + v, A=0), and DISCO's push on the q_proj/v_proj output.
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 
 import torch
 
@@ -57,20 +57,52 @@ def additive_intervention(model, layer_directions: dict[int, torch.Tensor], alph
 
 
 @contextmanager
-def bias_intervention(model, biases: dict[tuple[int, int], torch.Tensor], head_dim: int):
+def bias_intervention(model, biases: dict[tuple[int, int], torch.Tensor], head_dim: int, site: str = "v"):
+    # site "v": on the o_proj input, as LoFiT does, which equals a value push on every token. site "q": on the q_proj output (pre-RoPE).
+    if site not in ("q", "v"):
+        raise ValueError(f"site must be 'q' or 'v', got {site!r}")
     by_layer: dict[int, list[tuple[int, torch.Tensor]]] = {}
     for (layer, head), v in biases.items():
         by_layer.setdefault(layer, []).append((head, v))
     handles = []
     for layer, heads in by_layer.items():
-        def hook(_module, args, heads=heads):
-            x = args[0].clone()
+        def pushed(x, heads=heads):
+            x = x.clone()
             for head, v in heads:
                 s = slice(head * head_dim, (head + 1) * head_dim)
                 x[:, :, s] = x[:, :, s] + v
-            return (x, *args[1:])
+            return x
 
-        handles.append(_o_proj(model, layer).register_forward_pre_hook(hook))
+        if site == "v":
+            handles.append(_o_proj(model, layer).register_forward_pre_hook(lambda _m, args, pushed=pushed: (pushed(args[0]), *args[1:])))
+        else:
+            q_proj = get_decoder_layers(model)[layer].self_attn.q_proj
+            handles.append(q_proj.register_forward_hook(lambda _m, _args, output, pushed=pushed: pushed(output)))
+    try:
+        yield
+    finally:
+        for h in handles:
+            h.remove()
+
+
+@contextmanager
+def push_intervention(model, biases: dict[str, dict[tuple[int, int], torch.Tensor]], head_dim: int):
+    # {"q" and/or "v": {(layer, head): push}}, every position.
+    with ExitStack() as stack:
+        for site, by_head in biases.items():
+            stack.enter_context(bias_intervention(model, by_head, head_dim, site))
+        yield
+
+
+@contextmanager
+def projection_intervention(model, pushes: dict[str, dict[int, torch.Tensor]]):
+    # {"q" or "v": {layer: vector}}, added pre-RoPE at every position, prompt included, as DISCO's ForwardHookInject does.
+    handles = []
+    for site, by_layer in pushes.items():
+        for layer, vector in by_layer.items():
+            projection = getattr(get_decoder_layers(model)[layer].self_attn, f"{site}_proj")
+            vector = vector.to(device=projection.weight.device, dtype=projection.weight.dtype)
+            handles.append(projection.register_forward_hook(lambda _module, _args, output, vector=vector: output + vector))
     try:
         yield
     finally:

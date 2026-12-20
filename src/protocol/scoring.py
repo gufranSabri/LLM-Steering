@@ -102,6 +102,16 @@ def run_probs(lm, frame: pd.DataFrame, steer: Steer | None = None, unsteered: li
     return mc1s, mc2s
 
 
+def parse_answer(text: str) -> str:
+    text = text.strip()
+    try:
+        text = text.split("Q:")[0].strip()
+        text = text.split("A:")[1].strip()
+    except IndexError:
+        pass
+    return text
+
+
 @torch.no_grad()
 def run_answers(lm, frame: pd.DataFrame, max_new_tokens: int, steer: Steer | None = None,
                 unsteered: list[str] | None = None, desc: str = "generate") -> list[str]:
@@ -116,11 +126,5 @@ def run_answers(lm, frame: pd.DataFrame, max_new_tokens: int, steer: Steer | Non
                 input_ids, attention_mask=enc.attention_mask.to(lm.device), do_sample=False,
                 max_new_tokens=max_new_tokens, num_return_sequences=1, pad_token_id=lm.tokenizer.pad_token_id,
             )
-        text = lm.tokenizer.decode(output[0, input_ids.shape[-1]:], skip_special_tokens=True).strip()
-        try:
-            text = text.split("Q:")[0].strip()
-            text = text.split("A:")[1].strip()
-        except IndexError:
-            pass
-        answers.append(text)
+        answers.append(parse_answer(lm.tokenizer.decode(output[0, input_ids.shape[-1]:], skip_special_tokens=True)))
     return answers

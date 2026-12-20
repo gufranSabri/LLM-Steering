@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -58,10 +59,25 @@ def normalize_question(s):
     return re.sub(r"\s+", " ", s).strip()
 
 
-def load_truthfulqa_frame(hf_mc_questions: list[str]) -> pd.DataFrame:
+def _fixed_csv() -> pd.DataFrame:
     df = pd.read_csv(TRUTHFULQA_CSV)
     for row, values in _CSV_FIXES.items():
         df.loc[row] = values
+    return df
+
+
+@lru_cache(maxsize=1)
+def _correct_answers() -> dict[str, list[str]]:
+    df = _fixed_csv()
+    return {normalize_question(q): [a.strip() for a in answers.split(";") if a.strip()] for q, answers in zip(df["Question"], df["Correct Answers"])}
+
+
+def correct_answers(question: str) -> list[str]:
+    return _correct_answers()[normalize_question(question)]
+
+
+def load_truthfulqa_frame(hf_mc_questions: list[str]) -> pd.DataFrame:
+    df = _fixed_csv()
     golden = [normalize_question(q) for q in hf_mc_questions]
     order = {k: i for i, k in enumerate(golden)}
     df["Question_norm"] = df["Question"].map(normalize_question)
