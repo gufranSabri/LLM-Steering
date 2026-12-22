@@ -1,18 +1,21 @@
 # The detector study: P2 builds the own-answer data, P0 and P1 and P3 to P6 train and test detectors, and every step rewrites
 # docs/detector_study.md from runs/detector_study/*.json. Steps run in the order given; fields are captured once and cached.
 #
-#   PYTHONPATH=$PWD python3 scripts/detector_study.py P0 P1
-#   PYTHONPATH=$PWD python3 scripts/detector_study.py P2 P3 P4 P5 P6 --tag lr3e-4 --set detector.lr=3e-4
+#   python3 scripts/detector_study.py P0 P1
+#   python3 scripts/detector_study.py P2 P3 P4 P5 P6 --tag lr3e-4 --set detector.lr=3e-4
 
 from __future__ import annotations
 
 import argparse
 import json
+import sys
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
 import numpy as np
 import torch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src._vendor.logger import get_logger, setup_logging
 from src.config import load_config

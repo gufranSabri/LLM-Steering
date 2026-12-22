@@ -22,9 +22,9 @@ The detector's target is "the unsteered model's own answer asserts something fal
 
 | step | what | command | needs |
 |---|---|---|---|
-| tests | CPU checks of the study code | `PYTHONPATH=$PWD pytest tests/test_detector.py tests/test_protocol.py -q` | login node |
+| tests | CPU checks of the study code | `pytest tests/test_detector.py tests/test_protocol.py -q` | login node |
 | P0 | the port (reference answers) re-measured against the current judge | `sbatch detector.slurm P0` | GPU |
-| P1 | text-only classifier on reference answers: is the 0.90 writing style? | `PYTHONPATH=$PWD python3 scripts/detector_study.py P1` | login node |
+| P1 | text-only classifier on reference answers: is the 0.90 writing style? | `python3 scripts/detector_study.py P1` | login node |
 | P2 | 12 sampled own answers per question, judged | `sbatch detector.slurm P2` | GPU + Ollama judge |
 | P3 | QKV-Lens trained on own answers; text-only on own answers as the baseline | after P2 | GPU |
 | P4 | reference + own answers, and reference then own | after P2 | GPU |
