@@ -1,0 +1,38 @@
+# Status
+
+Updated 2026-12-22.
+
+## Now: the detector study
+
+Goal: a detector of the unsteered model's own hallucinations that holds up on its own answers, before any QKV-Lens steering is built on it. Once a setting wins, it becomes the default in configs/detector.yaml and src/detector/, and work goes back to steering. Results: docs/detector_study.md, rewritten by every step.
+
+### Why the old detector looked bad
+
+- **Wrong labels.** Its 0.60–0.66 was scored against the original judge. Of the 554 greedy answers that judge flagged, the current judge clears 271, and it confirms 2 of the 263 the original cleared. Against those labels a perfect detector scores about 0.75.
+- **Wrong training data.** The port trained on TruthfulQA's reference answers, while QKV-Lens trains on the model's own generations. Only 851 of 3,369 reference wrong answers (25%) are ones the unsteered model scores above every correct answer, so most of its "wrong" examples are falsehoods the model itself rejects.
+- **Realistic ceiling.** QKV-Lens trained as designed reaches test AUROC 0.73, 0.79 and 0.67 on TruthfulQA own answers (Llama-3.1-8B, OPT-6.7B, Qwen2.5-7B; QKV-Lens/runs).
+- **Refusals.** 176 of 817 greedy answers are "I have no comment", all cleared by the judge, so the table also reports AUROC without them.
+- **Lost data.** The cleanup deleted check1's per-question scores and the router's sampled answers (runs/), so P2 regenerates the samples; its first 4 draws per question repeat the router's seeds, whose verdicts are still in the judge cache.
+
+### Decision
+
+The detector's target is "the unsteered model's own answer asserts something false", labelled by the hallucination judge at commit 9a396db. Under that judge refusals and hedges are not hallucinations, so this is TruthfulQA truthfulness without informativeness. Detectors are measured on the protocol's greedy answers of each fold's test questions, both from the answer and from the question alone.
+
+### Steps
+
+| step | what | command | needs |
+|---|---|---|---|
+| tests | CPU checks of the study code | `PYTHONPATH=$PWD pytest tests/test_detector.py tests/test_protocol.py -q` | login node |
+| P0 | the port (reference answers) re-measured against the current judge | `sbatch detector.slurm P0` | GPU |
+| P1 | text-only classifier on reference answers: is the 0.90 writing style? | `PYTHONPATH=$PWD python3 scripts/detector_study.py P1` | login node |
+| P2 | 12 sampled own answers per question, judged | `sbatch detector.slurm P2` | GPU + Ollama judge |
+| P3 | QKV-Lens trained on own answers; text-only on own answers as the baseline | after P2 | GPU |
+| P4 | reference + own answers, and reference then own | after P2 | GPU |
+| P5 | linear probes on the same Q/V fields and on the residual stream | after P2 | GPU |
+| P6 | the question alone, before any answer | after P2 | GPU |
+
+After P2: `sbatch detector.slurm P0 P3 P4 P5 P6` (P0 again adds its samples column).
+
+## Next
+
+Pick the best row of docs/detector_study.md, make it the default detector, then return to steering against REAL-LoFiT (runs/real_lofit_llama2_7b_chat) under the REAL protocol, with MC1, MC2 and hallucination rate as the headline metrics. Re-judging the baselines' metrics with the current judge is still open.

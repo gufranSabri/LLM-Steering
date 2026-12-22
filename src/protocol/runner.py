@@ -61,11 +61,15 @@ def additive_steering(lm: LM, layer_directions: dict[int, torch.Tensor], alpha: 
     return Steering(heads, lambda _q, _u, generation: additive_intervention(lm.model, layer_directions, alpha, generation))
 
 
+def baseline_path(cfg: Config, fold: Fold) -> Path:
+    payload = json.dumps([cfg.llm.name, list(fold.frame["Question"]), cfg.protocol.max_new_tokens, BASELINE_VERSION])
+    return Path(cfg.cache_root) / "baselines" / f"{cfg.llm.alias}_fold{fold.index}_{hashlib.sha256(payload.encode()).hexdigest()[:16]}.json"
+
+
 def _baseline(ctx: Context, fold: Fold, lm: LM) -> dict:
     # Unsteered outputs depend only on the model and the test questions, so every method shares one copy.
     p = ctx.cfg.protocol
-    payload = json.dumps([ctx.cfg.llm.name, list(fold.frame["Question"]), p.max_new_tokens, BASELINE_VERSION])
-    path = ctx.cache_root / "baselines" / f"{ctx.cfg.llm.alias}_fold{fold.index}_{hashlib.sha256(payload.encode()).hexdigest()[:16]}.json"
+    path = baseline_path(ctx.cfg, fold)
     if path.exists():
         log.info(f"fold {fold.index}: unsteered baseline from {path}")
         return json.loads(path.read_text())

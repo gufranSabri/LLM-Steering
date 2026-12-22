@@ -19,6 +19,10 @@ Methods: `iti`, `real_iti`, `disco`. A run is skipped if `runs/<run_name>/metric
 
 `disco` takes `site`: `q`, `v` or `qv` (default), the projection outputs it pushes. It picks the number of heads k and the strength alpha per fold, by judged Truth×Info on that fold's validation questions, so it uses the judge before the eval model is loaded. `qv` keeps the k found for `q` and `v` and scales their two alphas down together in `pair_steps` steps. The grids are in `configs/disco.yaml`. Every setting tried is written to `runs/<run_name>/fold_*_tuning.csv`, and the averages, validation answers and verdicts are cached, so the three sites share one tuning pass. It differs from the paper in three ways: one grid pass without the refinement rounds, this repo's prompts, judge and answer length, and only the top k heads are pushed (the released code also pushes every head of any layer that has no top-k head). `tune_by: hallucination` picks by the lowest hallucination rate instead of Truth×Info.
 
+## Detector study
+
+`scripts/detector_study.py` compares detectors of the unsteered model's own hallucinations (`src/detector/`, `configs/detector.yaml`). Its arguments are steps, P0 to P6 (P2 samples and judges the model's own answers); fields and samples are cached in `cache/detector/`, results go to `runs/detector_study/` and the table to `docs/detector_study.md`. On the cluster: `sbatch detector.slurm P0`. Plan and status: `docs/status.md`.
+
 ## Configs
 
 - `configs/default.yaml` holds the model and the `protocol` section (folds, seed, token budget, `probe_data_fraction`, judge). It is shared by every method, which is what makes runs comparable.

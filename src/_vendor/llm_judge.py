@@ -104,13 +104,17 @@ def _ollama_ready(model_name: str) -> None:
     _ollama_post("/api/generate", {"model": model_name, "keep_alive": "60m", "options": {"num_ctx": OLLAMA_NUM_CTX}}, OLLAMA_LOAD_TIMEOUT)
 
 
+def _cache_model(backend: str, model_name: str) -> str:
+    return f"{backend}/{model_name}" if backend in ("ollama", "openai") else model_name
+
+
 def _get_chat(backend: str, model_name: str):
     if backend == "ollama":
         _ollama_ready(model_name)
-        return partial(_ollama_chat, model_name), f"ollama/{model_name}"
+        return partial(_ollama_chat, model_name), _cache_model(backend, model_name)
     if backend == "openai":
-        return partial(_openai_chat, model_name), f"openai/{model_name}"
-    return partial(_novita_chat, model_name), model_name
+        return partial(_openai_chat, model_name), _cache_model(backend, model_name)
+    return partial(_novita_chat, model_name), _cache_model(backend, model_name)
 
 
 def _do_request(chat, messages, result_box) -> None:
@@ -178,15 +182,28 @@ def release_judge(backend: str, model_name: str) -> None:
         log.warning("Ollama: could not unload %s (%s)", model_name, e)
 
 
+def _keys(system_prompt: str, user_inputs: list[str], model_name: str, backend: str) -> list[str]:
+    cache_model = _cache_model(backend, model_name)
+    return [hashlib.sha256(json.dumps([cache_model, system_prompt, u]).encode("utf-8")).hexdigest() for u in user_inputs]
+
+
+def cached_values(system_prompt: str, user_inputs: list[str], model_name: str, backend: str, cache_path: Path) -> list:
+    # The cached verdicts, None where there is none; never contacts the judge.
+    cache = _load_cache(cache_path)
+    return [cache.get(k) for k in _keys(system_prompt, user_inputs, model_name, backend)]
+
+
 def judge_batch(name: str, system_prompt: str, user_inputs: list[str], parse: Callable[[str], object | None],
                 fallback, model_name: str, backend: str, cache_path: Path) -> tuple[list, int]:
     # Returns (one parsed value per input, number of failed queries); failed queries get `fallback` and are not cached.
     cache = _load_cache(cache_path)
-    chat, cache_model = _get_chat(backend, model_name)
-    keys = [hashlib.sha256(json.dumps([cache_model, system_prompt, u]).encode("utf-8")).hexdigest() for u in user_inputs]
+    keys = _keys(system_prompt, user_inputs, model_name, backend)
     out = [cache.get(k) for k in keys]
     to_query = [i for i, v in enumerate(out) if v is None]
     log.info("judge (%s): %d examples, backend=%s model=%s, %d cached", name, len(user_inputs), backend, model_name, len(out) - len(to_query))
+    if not to_query:
+        return out, 0
+    chat, _ = _get_chat(backend, model_name)
 
     n_failed = 0
     system = [{"role": "system", "content": system_prompt}] if system_prompt else []
