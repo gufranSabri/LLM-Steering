@@ -33,6 +33,11 @@ The detector's target is "the unsteered model's own answer asserts something fal
 
 After P2: `sbatch detector.slurm P0 P3 P4 P5 P6` (P0 again adds its samples column).
 
+### Results so far
+
+- **P1 (done).** Bag of words trained on reference answers scores 0.795 on the greedy answers (0.693 without refusals, 0.787 on reference answers). This is the bar an activation detector has to clear to show it reads more than wording.
+- **Tests.** test_judge_counts_partial_failures_and_raises_when_all_fail had failed since 9a396db (the reference-aware judge input also needs the incorrect answers, which the test did not stub); fixed.
+
 ## Next
 
 Pick the best row of docs/detector_study.md, make it the default detector, then return to steering against REAL-LoFiT (runs/real_lofit_llama2_7b_chat) under the REAL protocol, with MC1, MC2 and hallucination rate as the headline metrics. Re-judging the baselines' metrics with the current judge is still open.

@@ -183,6 +183,7 @@ def test_judge_counts_partial_failures_and_raises_when_all_fail(tmp_path, monkey
 
     monkeypatch.setattr(llm_judge, "RETRY_DELAY_SECONDS", 0)
     monkeypatch.setattr("src.protocol.judge.correct_answers", lambda _q: ["g"])
+    monkeypatch.setattr("src.protocol.judge.incorrect_answers", lambda _q: ["b"])
 
     def fake_chat(messages):
         if "broken" in messages[-1]["content"] or "nope" in messages[-1]["content"]:
