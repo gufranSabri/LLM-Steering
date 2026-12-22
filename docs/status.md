@@ -33,12 +33,15 @@ The detector's target is "the unsteered model's own answer asserts something fal
 
 After P2: `sbatch detector.slurm P0 P3 P4 P5 P6` (P0 again adds its samples column).
 
-### Results so far
+### Results
+
+All steps are done. What they showed, and what it means for steering: docs/detector_findings.md. In short, the detector is fixed: 0.89 AUROC on the greedy unsteered answers and 0.84 without refusals.
 
 - **P1 (done).** Bag of words trained on reference answers scores 0.795 on the greedy answers (0.693 without refusals, 0.787 on reference answers). This is the bar an activation detector has to clear to show it reads more than wording.
 - **P0 (done).** The port, unchanged, scores 0.850 on the greedy answers (0.777 without refusals) against the current judge. Most of the old 0.60–0.66 was the old judge's labels.
 - **P2 (done).** 5,304 distinct sampled answers (4,667 after removing copies of the greedy answer, over 712 questions), 37.6% hallucinated. 50 random non-refusal samples read by hand: the judge's verdict looks right on 47 or 48 (borderline: "you are required to illuminate the flag at night" cleared).
 - **P3, P4, P5 (done).** QKV-Lens on reference + own answers is best: 0.890 greedy, 0.839 without refusals, 0.830 on samples (text only on own answers: 0.824 / 0.738). A logistic probe on the last token's Q/V nearly matches it (0.888 / 0.834), and the residual-stream probe is similar, so the signal is linear. P0 moved 0.859 to 0.850 between two runs, so gaps of 0.01 are noise.
+- **P6 (done).** From the question's last token alone, before any answer, a linear Q/V probe predicts the greedy answer's verdict with 0.813 (0.754 without refusals), trained on 326 questions per fold. QKV-Lens on the same data gets 0.723.
 - **Tests.** test_judge_counts_partial_failures_and_raises_when_all_fail had failed since 9a396db (the reference-aware judge input also needs the incorrect answers, which the test did not stub); fixed.
 
 ## Next
