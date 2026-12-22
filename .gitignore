@@ -49,7 +49,7 @@ __pycache__/
 
 CONTRIBUTING.md
 
-docs/
+# docs/
 bleurt/
 .claude/
 reproducing_baselines/

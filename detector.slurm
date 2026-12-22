@@ -43,3 +43,11 @@ sys.exit(0 if ok else 1)
 fi
 
 python3 scripts/detector_study.py "$@"
+
+python3 scripts/detector_study.py P0
+python3 scripts/detector_study.py P2
+python3 scripts/detector_study.py P0
+python3 scripts/detector_study.py P3
+python3 scripts/detector_study.py P4
+python3 scripts/detector_study.py P5
+python3 scripts/detector_study.py P6
