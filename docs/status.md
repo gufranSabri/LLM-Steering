@@ -44,6 +44,10 @@ All steps are done. What they showed, and what it means for steering: docs/detec
 - **P6 (done).** From the question's last token alone, before any answer, a linear Q/V probe predicts the greedy answer's verdict with 0.813 (0.754 without refusals), trained on 326 questions per fold. QKV-Lens on the same data gets 0.723.
 - **Tests.** test_judge_counts_partial_failures_and_raises_when_all_fail had failed since 9a396db (the reference-aware judge input also needs the incorrect answers, which the test did not stub); fixed.
 
+## Now: detector-guided steering
+
+The six uses of the detector, least intervention first, run as `sbatch main.slurm` (array tasks 0 to 6, idea 2 in two forms): heads, weights, ownneg, scale, loop, direction, detloss (src/detsteer/run.py). Each task rewrites docs/detsteer_results.md and pushes it to GitHub when it finishes. Pushing from the cluster uses a credential file for this repo only (~/.config/git/steer-credentials, set in .git/config); scripts/push_loop.sh on the login node pushes anything a compute node could not.
+
 ## Next
 
 Pick the best row of docs/detector_study.md, make it the default detector, then return to steering against REAL-LoFiT (runs/real_lofit_llama2_7b_chat) under the REAL protocol, with MC1, MC2 and hallucination rate as the headline metrics. Re-judging the baselines' metrics with the current judge is still open.

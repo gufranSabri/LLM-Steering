@@ -13,7 +13,7 @@ bash scripts/run.sh llama2_7b_chat disco disco_q_llama2_7b_chat --set disco.site
 python3 scripts/collect_results.py   # every runs/*/metrics.json -> runs/results_<model>.csv and runs/results_<model>_steered.csv
 ```
 
-Methods: `iti`, `real_iti`, `disco`. A run is skipped if `runs/<run_name>/metrics.json` already exists.
+Methods: `iti`, `real_iti`, `disco`, `detsteer`. A run is skipped if `runs/<run_name>/metrics.json` already exists.
 
 `real_iti` takes `steer`: `iti` (default) pushes the top heads along the mass-mean direction (`alpha`, `adaptive_strength`); `lofit` instead trains one bias per head with LoFiT's DPO (`dpo_beta`, `sigma_v`, `bias_lr`, `bias_epochs`, `bias_batch_size`). `num_heads: 0` means each steer's original count, 48 for `iti` and 32 for `lofit`. `real_iti` with `steer=lofit` is REAL_LoFiT, which used to be the separate method `real_lofit`.
 
@@ -22,6 +22,10 @@ Methods: `iti`, `real_iti`, `disco`. A run is skipped if `runs/<run_name>/metric
 ## Detector study
 
 `scripts/detector_study.py` compares detectors of the unsteered model's own hallucinations (`src/detector/`, `configs/detector.yaml`). Its arguments are steps, P0 to P6 (P2 samples and judges the model's own answers); fields and samples are cached in `cache/detector/`, results go to `runs/detector_study/` and the table to `docs/detector_study.md`. On the cluster: `sbatch detector.slurm P0`. Plan and status: `docs/status.md`.
+
+## Detector-guided steering
+
+Method `detsteer` (`src/detsteer/`, `configs/detsteer.yaml`) uses the detector study's own answers and probes on top of REAL-LoFiT, by `detsteer.variant`: `heads` (LoFiT on the heads that best read own hallucinations), `weights` (pairs weighted by the question probe), `ownneg` (the model's own hallucinated answer as the rejected side), `scale` (biases scaled per question), `loop` (biases switched per generated token), `direction` (ITI's push along own-answer directions, with `steer=iti`) and `detloss` (an extra loss that lowers the question probe's score). It needs `scripts/detector_study.py P2` to have run. `sbatch main.slurm` runs all seven as an array; each task rewrites `docs/detsteer_results.md` (`scripts/detsteer_report.py`) and pushes it (`scripts/publish_results.sh`).
 
 ## Configs
 

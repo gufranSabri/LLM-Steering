@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from typing import Callable
 
 import pandas as pd
 import torch
@@ -86,22 +87,27 @@ def _batch_logps(model, input_ids, mask, labels) -> torch.Tensor:
 
 def train_lofit_biases(model, tokenizer, heads: list[tuple[int, int]], head_dim: int, train_frame: pd.DataFrame,
                        beta: float, sigma_v: float, lr: float, epochs: int, batch_size: int, seed: int,
-                       max_grad_norm: float = 1.0) -> dict[tuple[int, int], torch.Tensor]:
+                       max_grad_norm: float = 1.0, pairs: list | None = None, weights: list[float] | None = None,
+                       extra: Callable | None = None) -> dict[tuple[int, int], torch.Tensor]:
+    # pairs replaces LoFiT's own (prompt, chosen, rejected) list, weights scales each pair's loss, extra(idx, biases) adds its own gradients each step.
     # LoFiT trains with PyTorch's default matmul precision (TF32 off); the protocol's TF32 setting is restored afterwards.
     tf32 = torch.backends.cuda.matmul.allow_tf32
     torch.backends.cuda.matmul.allow_tf32 = False
     try:
-        return _train(model, tokenizer, heads, head_dim, train_frame, beta, sigma_v, lr, epochs, batch_size, seed, max_grad_norm)
+        return _train(model, tokenizer, heads, head_dim, train_frame, beta, sigma_v, lr, epochs, batch_size, seed, max_grad_norm, pairs,
+                      weights, extra)
     finally:
         model.eval()
         torch.backends.cuda.matmul.allow_tf32 = tf32
 
 
-def _train(model, tokenizer, heads, head_dim, train_frame, beta, sigma_v, lr, epochs, batch_size, seed, max_grad_norm):
+def _train(model, tokenizer, heads, head_dim, train_frame, beta, sigma_v, lr, epochs, batch_size, seed, max_grad_norm, pairs=None,
+           weights=None, extra=None):
     device = next(model.parameters()).device
     for p in model.parameters():
         p.requires_grad_(False)
-    data = [tokenize_pair(tokenizer, *pair) for pair in preference_pairs(train_frame)]
+    data = [tokenize_pair(tokenizer, *pair) for pair in (preference_pairs(train_frame) if pairs is None else pairs)]
+    weight_t = None if weights is None else torch.tensor(weights, dtype=torch.float32, device=device)
     pad_id = tokenizer.pad_token_id
 
     # Trainer.__init__ calls set_seed(seed) right before LoFiT initialises the selected biases in (layer, head) order.
@@ -145,8 +151,11 @@ def _train(model, tokenizer, heads, head_dim, train_frame, beta, sigma_v, lr, ep
             idx = order[start : start + batch_size]
             chosen, rejected = forward_logps([data[i] for i in idx])
             logits = (chosen - rejected) - (ref_chosen[idx].to(device) - ref_rejected[idx].to(device))
-            loss = (-F.logsigmoid(beta * logits)).mean()
+            per_pair = -F.logsigmoid(beta * logits)
+            loss = per_pair.mean() if weight_t is None else (per_pair * weight_t[idx]).mean()
             loss.backward()
+            if extra is not None:
+                extra(idx, biases)
             torch.nn.utils.clip_grad_norm_(params, max_grad_norm)
             optimizer.step()
             scheduler.step()
