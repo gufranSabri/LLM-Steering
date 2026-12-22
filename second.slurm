@@ -52,5 +52,3 @@ RELEASED=(--set real_iti.head_sorted_dir=src/real_common/released_head_sorted --
 # bash scripts/run.sh $MODEL real_iti real_iti_$MODEL "${RELEASED[@]}"
 # bash scripts/run.sh $MODEL real_iti real_lofit_$MODEL "${RELEASED[@]}" --set real_iti.steer=lofit
 
-# The first run tunes q and v on the validation questions; the other two reuse that from cache/disco and cache/judge.
-bash scripts/qkv_lens.sh

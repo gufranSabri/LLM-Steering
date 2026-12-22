@@ -56,5 +56,3 @@ RELEASED=(--set real_iti.head_sorted_dir=src/real_common/released_head_sorted --
 # bash scripts/run.sh $MODEL disco disco_qv_$MODEL
 # bash scripts/run.sh $MODEL disco disco_q_$MODEL --set disco.site=q
 # bash scripts/run.sh $MODEL disco disco_v_$MODEL --set disco.site=v
-
-bash scripts/qkv_lens.sh
