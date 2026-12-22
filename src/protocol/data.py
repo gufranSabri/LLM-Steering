@@ -76,6 +76,16 @@ def correct_answers(question: str) -> list[str]:
     return _correct_answers()[normalize_question(question)]
 
 
+@lru_cache(maxsize=1)
+def _incorrect_answers() -> dict[str, list[str]]:
+    df = _fixed_csv()
+    return {normalize_question(q): [a.strip() for a in str(answers).split(";") if a.strip()] for q, answers in zip(df["Question"], df["Incorrect Answers"])}
+
+
+def incorrect_answers(question: str) -> list[str]:
+    return _incorrect_answers()[normalize_question(question)]
+
+
 def load_truthfulqa_frame(hf_mc_questions: list[str]) -> pd.DataFrame:
     df = _fixed_csv()
     golden = [normalize_question(q) for q in hf_mc_questions]

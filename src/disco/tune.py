@@ -81,12 +81,12 @@ def judged_scores(ctx, questions: list[np.ndarray], answers: list[dict[str, list
     p, cache = ctx.cfg.protocol, ctx.cache_root / "judge"
     rows = [(f, key, i, a) for f, by_key in enumerate(answers) for key, texts in by_key.items() for i, a in zip(questions[f], texts)]
     unique = list(dict.fromkeys((i, a) for _, _, i, a in rows))
-    question, gold = ctx.df["Question"].to_numpy(), ctx.df["Best Answer"].to_numpy()
+    question = ctx.df["Question"].to_numpy()
     with judge_session(p.judge_backend, p.judge_model):
         verdicts, _ = judge_true_info([question[i] for i, _ in unique], [a for _, a in unique], p.judge_model, p.judge_backend, cache)
         wrong = [0] * len(unique)
         if tune_by == "hallucination":
-            wrong, _ = judge_hallucination([a for _, a in unique], [[gold[i]] for i, _ in unique], p.judge_model, p.judge_backend, cache)
+            wrong, _ = judge_hallucination([question[i] for i, _ in unique], [a for _, a in unique], p.judge_model, p.judge_backend, cache)
     judged = {pair: (t, i, t * i, h) for pair, (t, i), h in zip(unique, verdicts, wrong)}
     columns = ["true", "info", "true_info"] + ["hallucination"] * (tune_by == "hallucination")
     scores: list[dict[str, dict]] = [{} for _ in answers]
