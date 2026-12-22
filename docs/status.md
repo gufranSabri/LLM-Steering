@@ -46,7 +46,7 @@ All steps are done. What they showed, and what it means for steering: docs/detec
 
 ## Now: detector-guided steering
 
-The six uses of the detector, least intervention first, run as `sbatch main.slurm` (array tasks 0 to 6, idea 2 in two forms): heads, weights, ownneg, scale, loop, direction, detloss (src/detsteer/run.py). Each task rewrites docs/detsteer_results.md and pushes it to GitHub when it finishes. Pushing from the cluster uses a credential file for this repo only (~/.config/git/steer-credentials, set in .git/config); scripts/push_loop.sh on the login node pushes anything a compute node could not.
+The six uses of the detector, least intervention first, run in two jobs, `sbatch --time=12:00:00 main.slurm heads weights ownneg scale` and `sbatch main.slurm loop direction detloss` (1 day), one variant after another (idea 2 in two forms; src/detsteer/run.py). After each variant the job rewrites docs/detsteer_results.md and pushes it to GitHub when it finishes. Pushing from the cluster uses a credential file for this repo only (~/.config/git/steer-credentials, set in .git/config); scripts/push_loop.sh on the login node pushes anything a compute node could not.
 
 ## Next
 

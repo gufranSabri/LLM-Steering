@@ -25,7 +25,7 @@ Methods: `iti`, `real_iti`, `disco`, `detsteer`. A run is skipped if `runs/<run_
 
 ## Detector-guided steering
 
-Method `detsteer` (`src/detsteer/`, `configs/detsteer.yaml`) uses the detector study's own answers and probes on top of REAL-LoFiT, by `detsteer.variant`: `heads` (LoFiT on the heads that best read own hallucinations), `weights` (pairs weighted by the question probe), `ownneg` (the model's own hallucinated answer as the rejected side), `scale` (biases scaled per question), `loop` (biases switched per generated token), `direction` (ITI's push along own-answer directions, with `steer=iti`) and `detloss` (an extra loss that lowers the question probe's score). It needs `scripts/detector_study.py P2` to have run. `sbatch main.slurm` runs all seven as an array; each task rewrites `docs/detsteer_results.md` (`scripts/detsteer_report.py`) and pushes it (`scripts/publish_results.sh`).
+Method `detsteer` (`src/detsteer/`, `configs/detsteer.yaml`) uses the detector study's own answers and probes on top of REAL-LoFiT, by `detsteer.variant`: `heads` (LoFiT on the heads that best read own hallucinations), `weights` (pairs weighted by the question probe), `ownneg` (the model's own hallucinated answer as the rejected side), `scale` (biases scaled per question), `loop` (biases switched per generated token), `direction` (ITI's push along own-answer directions, with `steer=iti`) and `detloss` (an extra loss that lowers the question probe's score). It needs `scripts/detector_study.py P2` to have run. `sbatch main.slurm [variant ...]` runs them one after another (all seven by default); after each it rewrites `docs/detsteer_results.md` (`scripts/detsteer_report.py`) and pushes it (`scripts/publish_results.sh`).
 
 ## Configs
 

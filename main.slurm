@@ -2,13 +2,12 @@
 # Every method runs under the same protocol (src/protocol/), so these runs are directly comparable.
 # The unsteered baseline is computed by the first run and reused by the rest (cache/baselines/).
 # See scripts/run.sh, main.py, configs/.
-# Array task i runs DETSTEER[i] (the detector-guided variants, src/detsteer/), then rewrites and pushes docs/detsteer_results.md:
-#   sbatch main.slurm                 # all of them in parallel
-#   sbatch --array=2,5 main.slurm     # some of them
+# The arguments are detector-guided variants (src/detsteer/), run one after another; after each, docs/detsteer_results.md is rewritten and pushed:
+#   sbatch main.slurm                                            # all seven
+#   sbatch --time=12:00:00 main.slurm heads weights ownneg scale # some of them
 #SBATCH --job-name=steer
-#SBATCH --array=0-6
-#SBATCH --output=slurm/%x.%A_%a.out
-#SBATCH --error=slurm/%x.%A_%a.err
+#SBATCH --output=slurm/%x.%j.out
+#SBATCH --error=slurm/%x.%j.err
 #SBATCH --open-mode=append
 #SBATCH --account=aip-lsigal
 #SBATCH --mail-user=ahmed.ghuf@gmail.com
@@ -17,7 +16,7 @@
 #SBATCH --gpus-per-node=l40s:1
 #SBATCH --cpus-per-task=24
 #SBATCH --mem=48G
-#SBATCH --time=3:00:00
+#SBATCH --time=1-00:00:00
 
 set -uo pipefail
 
@@ -32,7 +31,7 @@ export TF_CPP_MIN_LOG_LEVEL=3
 export HF_HOME=/home/ahmedubc/scratch/hf_cache
 export PYTHONPATH="$PWD:${PYTHONPATH:-}"
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
-export OLLAMA_HOST=127.0.0.1:$((11434 + ${SLURM_ARRAY_TASK_ID:-0}))  # one judge server per task, even when two share a node
+export OLLAMA_HOST=127.0.0.1:$((11434 + ${SLURM_JOB_ID:-0} % 500))  # one judge server per job, even when two share a node
 
 bash scripts/install.sh --ollama  # no-op unless protocol.judge_backend is ollama
 
@@ -63,17 +62,10 @@ RELEASED=(--set real_iti.head_sorted_dir=src/real_common/released_head_sorted --
 # bash scripts/run.sh $MODEL disco disco_v_$MODEL --set disco.site=v
 
 # Detector-guided steering on REAL-LoFiT (docs/detector_findings.md), least intervention first; configs/detsteer.yaml holds the shared settings.
-DETSTEER=(
-  "heads"
-  "weights"
-  "ownneg"
-  "scale"
-  "loop"
-  "direction --set detsteer.steer=iti"
-  "detloss"
-)
-read -r VARIANT EXTRA <<< "${DETSTEER[${SLURM_ARRAY_TASK_ID:-0}]}"
-bash scripts/run.sh $MODEL detsteer detsteer_${VARIANT}_$MODEL --set detsteer.variant=$VARIANT $EXTRA
-STATUS=$?
-bash scripts/publish_results.sh "$VARIANT (exit $STATUS)"
-exit $STATUS
+declare -A EXTRA=([direction]="--set detsteer.steer=iti")
+VARIANTS=("$@")
+[ ${#VARIANTS[@]} -eq 0 ] && VARIANTS=(heads weights ownneg scale loop direction detloss)
+for VARIANT in "${VARIANTS[@]}"; do
+  bash scripts/run.sh $MODEL detsteer detsteer_${VARIANT}_$MODEL --set detsteer.variant=$VARIANT ${EXTRA[$VARIANT]:-}
+  bash scripts/publish_results.sh "$VARIANT (exit $?)"
+done
