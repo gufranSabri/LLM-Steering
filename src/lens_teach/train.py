@@ -68,7 +68,7 @@ def train_push(lm, heads: list[tuple[int, int]], head_dim: int, questions: list[
     optimizer = torch.optim.AdamW(params, lr=m.lr, weight_decay=0.0)
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: max(0.0, (steps - step) / steps))
     losses = []
-    for epoch in progress(range(m.epochs), desc="lens_teach: training the push", ncols=100):
+    for epoch in progress(range(m.epochs), desc="training the push", ncols=100):
         order, total = torch.randperm(len(data), generator=torch.Generator().manual_seed(seed + epoch)).tolist(), 0.0
         for start in range(0, len(order), m.batch_size):
             idx = order[start : start + m.batch_size]
