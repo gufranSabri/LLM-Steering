@@ -21,6 +21,7 @@ lens_teach:
   batch_size: 4                # questions per step
   micro_batch_size: 16         # answers per backward pass, for memory only
 
+  push_files: []               # one saved push per fold, used as they are: no lens, no training
   gammas: [0, 0.5, 1]          # decode (1 + gamma) log p(+push) - gamma log p(-push); picked per fold by validation Truth x Info (lenient)
   cutoff: 0.1                  # only words the +push model gives at least this share of its top probability
   tune_batch_size: 16

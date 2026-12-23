@@ -185,6 +185,13 @@ def test_the_whole_method_runs_end_to_end(tmp_path, monkeypatch):
     monkeypatch.setattr(run_module, "judge_lenient_info", lambda q, a, *_: ([1] * len(a), 0))
     states = run_module.prepare(ctx)
     assert [s[2] for s in states] == [1.0, 1.0]
+    m.push_files = [str(tmp_path / f"saved_{f}.pt") for f in (0, 1)]
+    for path, (_, push, _, info) in zip(m.push_files, states):
+        torch.save({"pushes": push, "losses": info["losses"]}, path)
+    monkeypatch.setattr(run_module, "Own", None)
+    replayed = run_module.prepare(ctx)
+    assert [(s[0], s[2]) for s in replayed] == [(s[0], s[2]) for s in states]
+    assert all(torch.equal(a[1][site][h], b[1][site][h]) for a, b in zip(replayed, states) for site in "qv" for h in a[0])
     model = run_module.load_lm(MODEL_NAME, torch.float32)
     steering = run_module.build(ctx, ctx.folds[0], states[0], model)
     frame = ctx.folds[0].frame.head(2)

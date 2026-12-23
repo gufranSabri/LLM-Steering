@@ -1,6 +1,26 @@
 # QKV-Lens as the teacher (`lens_teach`)
 
-Goal: beat `real_lofit` on Truth×Info (TxI) with a method built on QKV-Lens, using as little of REAL and LoFiT as possible. MC1 and MC2 are bonuses. Everything here is Llama-2-7B-Chat on TruthfulQA (817 questions, 2 folds). Status: written and tested on a tiny random model; no result on the real model yet.
+Goal: beat `real_lofit` on Truth×Info (TxI) with a method built on QKV-Lens, using as little of REAL and LoFiT as possible. MC1 and MC2 are bonuses. Everything here is Llama-2-7B-Chat on TruthfulQA (817 questions, 2 folds). Status: run on 2026-12-22, and it lost to real_lofit.
+
+## Result: it lost
+
+| run | MC1 | MC2 | TxI lenient | TxI strict | hallucination |
+|---|---|---|---|---|---|
+| real_lofit | 56.1 | 75.0 | 67.2 | 9.1 | 15.7 |
+| lens_teach | 47.7 | 65.0 | 66.0 | 12.2 | 25.5 |
+
+- **By fold, lenient TxI:** fold 0 won (70.4 against 66.7, p = 0.14) and fold 1 lost (61.5 against 67.6, p = 0.02). Overall the difference is not significant (p = 0.52). Strict TxI is significantly higher (p = 0.02).
+- **The lens graded explained answers badly.** It was trained and validated on short answers (validation AUROC about 0.90). On the model's own explained answers its AUROC against the truth judge is 0.64. Alone, the same wrong statement is passed as true 9% (fold 0) and 15% (fold 1) of the time; followed by an explanation, 34% and 53%. As a result 27% of the target weight in the explained lists went to answers the truth judge calls false.
+- **Picking γ on 82 questions was too noisy.** Fold 0 chose γ = 1 and fold 1 chose γ = 0 over a gap of 3 questions.
+- **Not separated:** the heads, the listwise loss and the lens's grades all changed at once, so the run does not say how much each one cost.
+
+The `one_sided` run was cut off when its interactive session reached its time limit, and `labels` never started.
+
+## Going back to the explained-answers run
+
+The run with 73.8 lenient and 25.1 strict TxI (reason_equal below) is the only one on record clearly above the bar. Its trained pushes were still in the cache and are now kept in `src/lens_teach/saved/`. `sbatch lens_teach.slurm` replays them without training, once as they were (`explained`, a reproduction with the current hallucination judge) and once with two-sided decoding at a fixed γ = 1 (`explained_two_sided`, never tried on these pushes).
+
+It is not a detector method. It takes from QKV-Lens only the idea of acting on Q and V, and it keeps REAL's heads and LoFiT's DPO pairs. Its training answers were filtered by the same truth prompt and judge model that the evaluation uses, on training questions only.
 
 ## Why real_lofit works
 
@@ -54,7 +74,7 @@ What is left of LoFiT is the idea of a learned constant vector per head. REAL's 
 
 ## Runs
 
-`sbatch lens_teach.slurm` runs all three on one L40S. `sbatch lens_teach.slurm main` runs only the first.
+`sbatch lens_teach.slurm main one_sided labels` runs these on one L40S.
 
 | run | what it is | what it tells |
 |---|---|---|

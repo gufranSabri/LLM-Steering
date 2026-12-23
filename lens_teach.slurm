@@ -1,7 +1,7 @@
 #!/bin/bash
-# QKV-Lens as the teacher (docs/lens_teach.md): the method, then its two controls. Resubmitting skips finished runs and reuses cached steps.
-#   sbatch lens_teach.slurm                 # all three
-#   sbatch lens_teach.slurm main            # only the method
+# docs/lens_teach.md. Resubmitting skips finished runs and reuses cached steps.
+#   sbatch lens_teach.slurm                              # explained, explained_two_sided: saved pushes, no training
+#   sbatch lens_teach.slurm main one_sided labels        # QKV-Lens as the teacher, and its controls
 #SBATCH --job-name=lens_teach
 #SBATCH --output=slurm/%x.%j.out
 #SBATCH --error=slurm/%x.%j.err
@@ -13,7 +13,7 @@
 #SBATCH --gpus-per-node=l40s:1
 #SBATCH --cpus-per-task=24
 #SBATCH --mem=48G
-#SBATCH --time=10:00:00
+#SBATCH --time=06:00:00
 
 set -uo pipefail
 
@@ -37,10 +37,11 @@ if ! python -c "import sys, torch; sys.exit(0 if torch.cuda.is_available() else 
 fi
 
 MODEL=llama2_7b_chat
-declare -A EXTRA=([main]="" [one_sided]="--set lens_teach.gammas=0" [labels]="--set lens_teach.teacher=labels")
-declare -A NAME=([main]=lens_teach [one_sided]=lens_teach_one_sided [labels]=lens_teach_labels)
+SAVED="--set lens_teach.push_files=src/lens_teach/saved/explained_fold_0.pt,src/lens_teach/saved/explained_fold_1.pt"
+declare -A EXTRA=([explained]="$SAVED --set lens_teach.gammas=0" [explained_two_sided]="$SAVED --set lens_teach.gammas=1" [main]="" [one_sided]="--set lens_teach.gammas=0" [labels]="--set lens_teach.teacher=labels")
+declare -A NAME=([explained]=explained [explained_two_sided]=explained_two_sided [main]=lens_teach [one_sided]=lens_teach_one_sided [labels]=lens_teach_labels)
 VARIANTS=("$@")
-[ ${#VARIANTS[@]} -eq 0 ] && VARIANTS=(main one_sided labels)
+[ ${#VARIANTS[@]} -eq 0 ] && VARIANTS=(explained explained_two_sided)
 STATUS=0
 for VARIANT in "${VARIANTS[@]}"; do
   bash scripts/run.sh $MODEL lens_teach ${NAME[$VARIANT]}_$MODEL ${EXTRA[$VARIANT]} || STATUS=1

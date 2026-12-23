@@ -25,6 +25,7 @@ class LensTeachConfig:
     batch_size: int = 4
     micro_batch_size: int = 16
 
+    push_files: list[str] = field(default_factory=list)
     gammas: list[float] = field(default_factory=lambda: [0.0, 0.5, 1.0])
     cutoff: float = 0.1
     tune_batch_size: int = 16

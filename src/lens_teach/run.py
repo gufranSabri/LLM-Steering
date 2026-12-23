@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -77,13 +78,18 @@ def true_info(ctx, fold, answers: list[str]) -> float:
 
 def prepare(ctx) -> list[tuple]:
     m, p = ctx.cfg.method, ctx.cfg.protocol
-    own = Own(ctx.cfg, m, ctx.df, ctx.folds)
-    raw = written(ctx)
-    data = training_lists(ctx, raw, lens_scores(ctx, own, raw) if m.teacher == "lens" else None)
+    if m.push_files:
+        pushes = [torch.load(path, map_location="cpu") | {"key": Path(path).stem} for _, path in zip(ctx.folds, m.push_files, strict=True)]
+        heads, data = [list(next(iter(push["pushes"].values()))) for push in pushes], [[] for _ in ctx.folds]
+    else:
+        own = Own(ctx.cfg, m, ctx.df, ctx.folds)
+        raw = written(ctx)
+        data = training_lists(ctx, raw, lens_scores(ctx, own, raw) if m.teacher == "lens" else None)
     lm = load_lm(ctx.cfg.llm.name, torch.bfloat16)
     eval_determinism()
-    heads = probe_heads(ctx, own, lm)
-    pushes = [trained(ctx, lm, fold, h, d) for fold, h, d in zip(ctx.folds, heads, data)]
+    if not m.push_files:
+        heads = probe_heads(ctx, own, lm)
+        pushes = [trained(ctx, lm, fold, h, d) for fold, h, d in zip(ctx.folds, heads, data)]
     answers = [validation_answers(ctx, lm, fold, push) for fold, push in zip(ctx.folds, pushes)] if len(m.gammas) > 1 else None
     del lm
     release_gpu()

@@ -50,7 +50,7 @@ The six uses of the detector, least intervention first, run in two jobs, `sbatch
 
 ## Now: QKV-Lens as the teacher
 
-The main metric is Truth×Info again (2026-12-22), with MC1 and MC2 as bonuses, and the bar is real_lofit (67.2 lenient, 9.1 strict). The method, its evidence and its limits: docs/lens_teach.md. Built and tested on a tiny random model (src/lens_teach/, tests/test_lens_teach.py); not run on the real model yet. The explained answers it trains on are already in cache/lens_teach/, copied from the reason_lofit runs, which used the same prompts and seeds. Next step: `sbatch lens_teach.slurm` (the method, then the one-sided and labels controls).
+The main metric is Truth×Info again (2026-12-22), with MC1 and MC2 as bonuses, and the bar is real_lofit (67.2 lenient, 9.1 strict). lens_teach ran on 2026-12-22 and lost: 66.0 lenient, 12.2 strict, MC1 47.7, MC2 65.0, hallucination 25.5. The lens graded explained answers badly, because it had only been trained on short ones (docs/lens_teach.md). Next step: `sbatch lens_teach.slurm` replays the saved pushes of the explained-answers run (73.8 lenient, 25.1 strict), as they were and with two-sided decoding.
 
 ## Earlier plan
 
