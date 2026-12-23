@@ -74,3 +74,38 @@ A method is a package `src/<method>/` with `config.py` (its settings dataclass) 
 - `src/real_common/released_head_sorted/`: REAL's released head rankings (set `head_sorted_dir` to use them instead of training).
 - `src/lofit/data/lofit_splits/`: LoFiT's bundled fold CSVs (same test questions as the protocol).
 - `cache/`: feature banks, REAL rankings, unsteered baselines, DISCO's averages and validation answers and judge answers. All of it is regenerable.
+
+
+
+
+
+
+
+
+
+
+
+Yes, there's good news: mixing the two experts at the output beat real_lofit on every metric in this test. The bad news is that the QKV-Lens router didn't help.
+
+164 validation questions	TxI	TxI strict	MC1	MC2
+real_lofit	65.2	12.8	53.7	71.2
+Explained-answers push	70.7	27.4	50.0	68.5
+Two experts, equal weights	73.8	19.5	64.6	79.7
+Two experts, router weights	68.3	21.3	63.4	81.6
+Two experts, router weights swapped	67.7	19.5	64.0	76.8
+What worked
+The experts complement each other. Alone, the truth expert gets 59.1 TxI and the informativeness expert 65.2; together they get 73.8. Refusals drop from 50 with the truth expert to 1.
+Mixing at the output beats mixing inside the network at equal strength: 73.8 vs 66.5 TxI (p = 0.04) and 64.6 vs 54.3 MC1.
+What didn't
+The router ties with its own swapped weights on TxI and MC1, so I'd drop it, as I said I would. That leaves nothing from the lens itself, only the fact that we push Q and V.
+The MC gain comes from the guidance, not from having two experts. One guided push already gets 66.5 / 79.5, and contrasting a push with its reverse is already published.
+The TxI lead isn't proven. It's 14 questions (p ≈ 0.1), and this is the best of 12 mixtures, so expect it to shrink on all 817. It also only ties the explained-answers push on lenient TxI (p = 0.46) and loses to it on strict.
+Your phased job
+It's still running. Fold 0 of main got MC 53.8 / 75.0, against 53.1 / 73.3 for real_lofit on that fold. There's no TxI yet.
+
+I made a mistake in its design: the learned mask can't choose fairly between Q, K and V. Every push ends up about length 1, but queries and keys are about 14–19 long and head outputs about 0.5, so pushing Q or K barely does anything. It picked V for 64 of 64 pushes in fold 0 and 61 of 64 in fold 1. The scores are still valid, but don't claim "V is what matters" from them. I haven't touched the code, because the later variants in your job would pick up the change.
+
+Next step
+I'd run the equal-weights version on all 817 questions, which should take about an hour of GPU time. It's the first new method here to lead real_lofit on TxI and MC together. For the paper, it still needs a real QKV-Lens part to replace the router.
+
+Do you want me to write that full run and give you the command? The full results are in docs/experts.md, committed and pushed.

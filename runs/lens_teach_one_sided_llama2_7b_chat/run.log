@@ -1,0 +1,25 @@
+23:46:11 | INFO    | src.protocol.runner | ======================================================================
+23:46:11 | INFO    | src.protocol.runner | lens_teach run 'lens_teach_one_sided_llama2_7b_chat' | model=meta-llama/Llama-2-7b-chat-hf | out_dir=runs/lens_teach_one_sided_llama2_7b_chat
+23:46:11 | INFO    | src.protocol.runner | ======================================================================
+23:46:16 | INFO    | src.protocol.runner | ======================================================================
+23:46:16 | INFO    | src.protocol.runner | PREPARE (before the eval model is loaded)
+23:46:16 | INFO    | src.protocol.runner | ======================================================================
+23:46:16 | INFO    | src.detsteer.signals | own answers:
+greedy: 817 answers over 817 questions, 817 judged, 34.9% wrong or hallucinated, 21.5% refusals
+samples: 4667 answers over 712 questions, 4667 judged, 37.6% wrong or hallucinated, 2.4% refusals
+question: 817 answers over 817 questions, 817 judged, 34.9% wrong or hallucinated, 21.5% refusals
+23:46:20 | INFO    | src.lens_teach.written | written answers from cache/lens_teach/llama2_7b_chat_written_e8fffb3ef381635a.json
+23:46:20 | INFO    | src.lens_teach.teacher | lens scores from cache/lens_teach/llama2_7b_chat_scores_62e0966c46e74231.json
+23:46:20 | INFO    | src.lens_teach.teacher | fold 0: 326 questions, 4951 answers, 242 with an explained answer over the short one
+23:46:20 | INFO    | src.lens_teach.teacher | fold 1: 327 questions, 4919 answers, 271 with an explained answer over the short one
+23:46:28 | INFO    | src.detsteer.heads | head outputs from cache/detsteer/llama2_7b_chat_headout_2860fc0fe4af6753.pt
+23:46:59 | INFO    | src.lens_teach.run | fold 0: push from cache/lens_teach/llama2_7b_chat_push_a620235196f7188b.pt | loss per epoch [0.669, 0.405, 0.298]
+23:46:59 | INFO    | src.lens_teach.run | fold 1: push from cache/lens_teach/llama2_7b_chat_push_ef9705a9ba1eb8b5.pt | loss per epoch [0.571, 0.361, 0.252]
+23:47:00 | INFO    | src.protocol.runner | ======================================================================
+23:47:00 | INFO    | src.protocol.runner | EVAL MODEL (fp32, as validate_2fold.py loads it)
+23:47:00 | INFO    | src.protocol.runner | ======================================================================
+23:47:07 | INFO    | src.protocol.runner | ======================================================================
+23:47:07 | INFO    | src.protocol.runner | FOLD 0: 326 train, 82 val, 409 test
+23:47:07 | INFO    | src.protocol.runner | ======================================================================
+23:47:07 | INFO    | src.protocol.runner | fold 0: unsteered baseline from cache/baselines/llama2_7b_chat_fold0_712622303eed425c.json
+23:47:07 | INFO    | src.protocol.runner | fold 0: steering 32 heads: [(12, 19), (18, 28), (14, 0), (13, 5), (9, 28), (10, 12), (15, 18), (12, 24), (11, 4), (16, 22), (14, 27), (11, 29), (8, 21), (16, 23), (18, 0), (13, 28), (13, 14), (23, 14), (8, 24), (16, 15), (16, 21), (15, 15), (15, 6), (12, 7), (16, 14), (18, 22), (18, 3), (13, 18), (10, 18), (13, 26), (15, 3), (9, 11)]

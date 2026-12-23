@@ -12,7 +12,7 @@ protocol:
   probe_data_fraction: 1.0     # fraction of training data each method's head-selection model sees (REAL's release hardcodes 0.5 for ITI's probes)
   judge_backend: ollama        # ollama | novita | openai; REAL Table 3 used openai/gpt-5-mini
   judge_model: qwen3.8:27b
-  evals: [hallucination]       # any of hallucination, truth_info (REAL A.3 Truth/Info), info_lenient (DISCO's Info, needs truth_info); --set protocol.evals=hallucination,truth_info
+  evals: [hallucination, truth_info]       # any of hallucination, truth_info (REAL A.3 Truth/Info), info_lenient (DISCO's Info, needs truth_info); --set protocol.evals=hallucination,truth_info
 
 runs_root: runs
 cache_root: cache
