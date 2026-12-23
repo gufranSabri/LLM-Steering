@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-22.
+Updated 2026-12-23.
 
 ## Now: the detector study
 
@@ -55,6 +55,10 @@ The main metric is Truth×Info again (2026-12-22), with MC1 and MC2 as bonuses, 
 ## Now: steering experts mixed at the output
 
 A truth expert and an informativeness expert, mixed at the word probabilities with weights from the detector's question probe. The idea, the evidence and what was already tried: docs/experts.md. Next step: `sbatch experts.slurm` (about 1 hour, 164 validation questions).
+
+## Now: learning when and where to push
+
+One push for the opening words and one for the rest, on a learned mask over every head's queries, keys and values, trained with LoFiT's pairs and loss. The idea, the evidence and the four runs: docs/phased.md. Next step: `sbatch phased.slurm` (about 1 hour per variant, all 817 questions), after `sbatch experts.slurm`.
 
 ## Earlier plan
 

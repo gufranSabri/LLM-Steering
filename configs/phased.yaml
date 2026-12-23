@@ -1,0 +1,18 @@
+protocol:
+  evals: [hallucination, truth_info, info_lenient]
+phased:
+  opening_tokens: 4            # answer tokens that take the opening push, together with the question; 0 -> one push for every word
+  mask: learned                # learned: picked among every head's q, k and v, per phase; real: REAL's released heads
+  sites: qkv                   # any of q, k, v
+  pushes_per_phase: 32         # learned: the budget is this times the phases, shared freely between them; real: REAL's top heads, each pushed at every site
+  refusal_pairs: false         # true: also train the best answer over "I have no comment"
+  mask_epochs: 5
+
+  dpo_beta: 0.5                # LoFiT's settings, as real_lofit
+  sigma_v: 0.001
+  bias_lr: 0.01
+  bias_epochs: 5
+  bias_batch_size: 8
+
+  head_sorted_dir: "src/real_common/released_head_sorted"
+  ranking_model_name: "llama2-chat-7B"

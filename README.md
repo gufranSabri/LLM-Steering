@@ -13,7 +13,7 @@ bash scripts/run.sh llama2_7b_chat disco disco_q_llama2_7b_chat --set disco.site
 python3 scripts/collect_results.py   # every runs/*/metrics.json -> runs/results_<model>.csv and runs/results_<model>_steered.csv
 ```
 
-Methods: `iti`, `real_iti`, `disco`, `detsteer`. A run is skipped if `runs/<run_name>/metrics.json` already exists.
+Methods: `iti`, `real_iti`, `disco`, `detsteer`, `lens_teach` (docs/lens_teach.md), `phased` (docs/phased.md). A run is skipped if `runs/<run_name>/metrics.json` already exists.
 
 `real_iti` takes `steer`: `iti` (default) pushes the top heads along the mass-mean direction (`alpha`, `adaptive_strength`); `lofit` instead trains one bias per head with LoFiT's DPO (`dpo_beta`, `sigma_v`, `bias_lr`, `bias_epochs`, `bias_batch_size`). `num_heads: 0` means each steer's original count, 48 for `iti` and 32 for `lofit`. `real_iti` with `steer=lofit` is REAL_LoFiT, which used to be the separate method `real_lofit`.
 

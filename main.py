@@ -7,7 +7,7 @@ import importlib
 
 from src.config import load_config
 
-METHODS = ("iti", "real_iti", "disco", "detsteer", "lens_teach")
+METHODS = ("iti", "real_iti", "disco", "detsteer", "lens_teach", "phased")
 
 
 def main():
