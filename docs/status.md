@@ -13,7 +13,7 @@ A steering method for an ACL paper that beats `real_lofit` on Truth×Info with L
 
 ## Now
 
-`experts` is a full method in the repo ([experts.md](experts.md)). On 164 validation questions it scored 73.8 lenient and 19.5 strict against 65.2 and 12.8 for `real_lofit`, but most of those questions were training questions for both. The run that counts is on all 817 questions: `sbatch experts.slurm`.
+`experts` is a full method in the repo ([experts.md](experts.md)). On 164 validation questions it scored 73.8 lenient and 19.5 strict against 65.2 and 12.8 for `real_lofit`, but most of those questions were training questions for both. The run that counts is on all 817 questions and started on 2026-12-23 (`runs/experts_llama2_7b_chat`). `experts` trains in the evaluation prompt and `real_lofit` does not, so a fair comparison also needs `real_lofit` trained in that prompt, which has not been run.
 
 ## In the repo
 
@@ -22,7 +22,7 @@ A steering method for an ACL paper that beats `real_lofit` on Truth×Info with L
 | `iti` | [iti.md](iti.md) | done |
 | `real_iti`, and `real_lofit` as `steer=lofit` | [real_lofit.md](real_lofit.md) | done |
 | `disco` | [disco_explained.md](disco_explained.md) | done |
-| `experts` | [experts.md](experts.md) | not run on all questions yet |
+| `experts` | [experts.md](experts.md) | running on all questions |
 
 ITI and `real_lofit` are compared in [comparison.md](comparison.md), and the hallucination judge is checked in [hallucination_audit.md](hallucination_audit.md).
 
