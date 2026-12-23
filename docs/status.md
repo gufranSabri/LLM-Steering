@@ -58,7 +58,7 @@ A truth expert and an informativeness expert, mixed at the word probabilities wi
 
 ## Now: learning when and where to push
 
-One push for the opening words and one for the rest, on a learned mask over every head's queries, keys and values, trained with LoFiT's pairs and loss. The idea, the evidence and the four runs: docs/phased.md. `sbatch phased.slurm` is running. Fold 0 of main: MC 53.8 / 75.0, against 53.1 / 73.3 for real_lofit on that fold. The mask kept only values, probably because of scale (docs/phased.md, Risks).
+One push for the opening words and one for the rest, on a learned mask over every head's queries, keys and values, trained with LoFiT's pairs and loss. The idea, the evidence and the four runs: docs/phased.md. `sbatch phased.slurm` is running. Fold 0 of main: MC 53.8 / 75.0, against 53.1 / 73.3 for real_lofit on that fold. The mask kept almost only values (64 of 64 in fold 0, 61 in fold 1), probably because of scale (docs/phased.md, Risks).
 
 ## Earlier plan
 

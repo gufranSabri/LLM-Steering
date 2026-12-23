@@ -39,7 +39,7 @@ Each run's metrics.json lists, under method_info, how many pushes each phase and
 - The opening often decides truth as well as refusal, so the two pushes may end up similar.
 - The mask is chosen on 326 or 327 pairs and could overfit them.
 - The budget is shared, so the mask could give nearly everything to one phase.
-- **The mask cannot choose fairly between Q, K and V.** In fold 0 it kept 64 values and no queries or keys. All pushes grow to a length of about 1, while queries and keys have a length of 14 to 19 and head outputs about 0.5, so the same push barely moves a query or key. Until pushes are scaled per site, this says nothing about which site matters.
+- **The mask cannot choose fairly between Q, K and V.** It kept 64 values out of 64 in fold 0 and 61 in fold 1. All pushes grow to a length of about 1, while queries and keys have a length of 14 to 19 and head outputs about 0.5, so the same push barely moves a query or key. Until pushes are scaled per site, this says nothing about which site matters.
 - Pushing keys has not been tried here before. Training prompts are short and test prompts are long, as in LoFiT.
 
 ## Closest published work
