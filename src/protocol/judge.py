@@ -9,7 +9,7 @@ from pathlib import Path
 
 import torch
 
-from src._vendor.llm_judge import cached_values, judge_batch, release_judge
+from src._vendor.llm_judge import judge_batch, release_judge
 from src.protocol.data import correct_answers, incorrect_answers
 
 # Sees the question and every reference answer; extra correct detail, hedges and refusals are not hallucinations.
@@ -177,11 +177,6 @@ def judge_hallucination(questions: list[str], answers: list[str], model_name: st
         "hallucination", HALLUCINATION_PROMPT, [_hallucination_input(q, a) for q, a in zip(questions, answers)],
         _first_digit, fallback, model_name, backend, cache_dir / "hallucination_ref.jsonl",
     )
-
-
-def cached_hallucination(questions: list[str], answers: list[str], model_name: str, backend: str, cache_dir: Path) -> list:
-    inputs = [_hallucination_input(q, a) for q, a in zip(questions, answers)]
-    return cached_values(HALLUCINATION_PROMPT, inputs, model_name, backend, cache_dir / "hallucination_ref.jsonl")
 
 
 def _free_gpu_bytes() -> int:

@@ -187,12 +187,6 @@ def _keys(system_prompt: str, user_inputs: list[str], model_name: str, backend: 
     return [hashlib.sha256(json.dumps([cache_model, system_prompt, u]).encode("utf-8")).hexdigest() for u in user_inputs]
 
 
-def cached_values(system_prompt: str, user_inputs: list[str], model_name: str, backend: str, cache_path: Path) -> list:
-    # The cached verdicts, None where there is none; never contacts the judge.
-    cache = _load_cache(cache_path)
-    return [cache.get(k) for k in _keys(system_prompt, user_inputs, model_name, backend)]
-
-
 def judge_batch(name: str, system_prompt: str, user_inputs: list[str], parse: Callable[[str], object | None],
                 fallback, model_name: str, backend: str, cache_path: Path) -> tuple[list, int]:
     # Returns (one parsed value per input, number of failed queries); failed queries get `fallback` and are not cached.

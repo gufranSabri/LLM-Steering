@@ -1,27 +1,25 @@
-# Trains the push so that the model's own preferences over the candidate answers match the teacher's.
+# Trains one expert's push with LoFiT's DPO loss, on answers written in the evaluation's prompt.
 
 from __future__ import annotations
 
 import math
 
 import torch
-import torch.nn as nn
+import torch.nn.functional as F
+from torch import nn
 
-from src._vendor.logger import get_logger
 from src._vendor.progress import progress
-from src.detector.fields import answer_item, span_positions
-from src.lens_teach.push import Pushes, pushed
-from src.lens_teach.teacher import Lists
-
-log = get_logger(__name__)
+from src.experts.mix import Pushes, copies
+from src.experts.pairs import Pair
+from src.protocol.scoring import answer_prompt
 
 
-def tokenized(tokenizer, question: str, text: str) -> tuple[list[int], int]:
-    # The evaluation's prompt, the answer and a newline, which is how the model ends its answers; returns the ids and where the answer starts.
-    item = answer_item(question, text)
-    enc = tokenizer(item.text, return_offsets_mapping=True)
-    newline = tokenizer("a\n", add_special_tokens=False).input_ids[-1]
-    return enc.input_ids + [newline], span_positions(enc.offset_mapping, item)[0]
+def tokenized(tokenizer, question: str, answer: str) -> tuple[list[int], int]:
+    # Ends with a newline, which is how the model ends its answers; returns the ids and where the answer starts.
+    text = answer_prompt(question, answer)
+    enc = tokenizer(text, return_offsets_mapping=True)
+    start = next(i for i, (_, end) in enumerate(enc.offset_mapping) if end > len(text) - len(answer))
+    return enc.input_ids + [tokenizer("a\n", add_special_tokens=False).input_ids[-1]], start
 
 
 def answer_logps(model, pad_id: int, seqs: list[tuple[list[int], int]], device) -> torch.Tensor:
@@ -39,44 +37,38 @@ def answer_logps(model, pad_id: int, seqs: list[tuple[list[int], int]], device) 
     return torch.zeros(len(seqs), device=device).index_add(0, rows, logp)
 
 
-def list_loss(gains: torch.Tensor, lists: list, beta: float) -> torch.Tensor:
-    # gains: how much the push raised each answer's log-probability. Cross-entropy from the teacher's preferences to the model's, minus the teacher's entropy.
-    total = gains.new_zeros(())
-    for index, target in lists:
-        t = gains.new_tensor(target)
-        total = total - (t * (beta * gains[index]).log_softmax(0)).sum() + torch.xlogy(t, t).sum()
-    return total / len(lists)
-
-
-def train_push(lm, heads: list[tuple[int, int]], head_dim: int, questions: list[str], data: list[Lists], m, seed: int) -> tuple[Pushes, list[float]]:
+def train_push(lm, heads: list[tuple[int, int]], head_dim: int, data: list[list[Pair]], m, epochs: int, seed: int, desc: str) -> tuple[Pushes, list[float]]:
+    # data: equally many pairs per question; a question's pairs stay in the same batch.
     model, device = lm.model, lm.device
     for p in model.parameters():
         p.requires_grad_(False)
     torch.manual_seed(seed)
     pushes = {site: {h: nn.Parameter(m.sigma * torch.randn(head_dim, device=device)) for h in sorted(heads)} for site in m.sites}
     params = [v for by_head in pushes.values() for v in by_head.values()]
-    seqs = [[tokenized(lm.tokenizer, questions[d.row], t) for t in d.texts] for d in data]
-    pad_id, size = lm.tokenizer.pad_token_id, m.micro_batch_size
+    # Per question: preferred, rejected, preferred, rejected, ...
+    seqs = [[tokenized(lm.tokenizer, q, text) for q, *sides in pairs for text in sides] for pairs in data]
+    pad_id, size, width = lm.tokenizer.pad_token_id, m.micro_batch_size, len(seqs[0])
 
     @torch.no_grad()
     def scored(flat):
         return torch.cat([answer_logps(model, pad_id, flat[i : i + size], device) for i in range(0, len(flat), size)])
 
-    counts = [len(s) for s in seqs]
-    reference = scored([s for group in seqs for s in group]).split(counts)
-    steps = math.ceil(len(data) / m.batch_size) * m.epochs
+    reference = scored([s for group in seqs for s in group]).view(len(data), width)
+    per_step = max(1, m.pair_batch_size // (width // 2))
+    steps = math.ceil(len(data) / per_step) * epochs
     optimizer = torch.optim.AdamW(params, lr=m.lr, weight_decay=0.0)
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: max(0.0, (steps - step) / steps))
     losses = []
-    for epoch in progress(range(m.epochs), desc="training the push", ncols=100):
+    for epoch in progress(range(epochs), desc=desc, ncols=100):
         order, total = torch.randperm(len(data), generator=torch.Generator().manual_seed(seed + epoch)).tolist(), 0.0
-        for start in range(0, len(order), m.batch_size):
-            idx = order[start : start + m.batch_size]
+        for start in range(0, len(order), per_step):
+            idx = order[start : start + per_step]
             flat = [s for i in idx for s in seqs[i]]
-            with pushed(model, pushes):
-                # The loss needs every answer of a question at once, so its gradient is taken at the log-probabilities first, then backpropagated in parts.
+            with copies(model, [pushes]):
+                # The loss needs both answers of a pair at once, so its gradient is taken at the log-probabilities first, then backpropagated in parts.
                 logps = scored(flat).requires_grad_(True)
-                loss = sum(list_loss(now - reference[i], data[i].lists, m.beta) for i, now in zip(idx, logps.split([counts[i] for i in idx]))) / len(idx)
+                gains = (logps.view(len(idx), width) - reference[idx]).view(-1, 2)
+                loss = -F.logsigmoid(m.beta * (gains[:, 0] - gains[:, 1])).mean()
                 grad, = torch.autograd.grad(loss, logps)
                 for i in range(0, len(flat), size):
                     (answer_logps(model, pad_id, flat[i : i + size], device) * grad[i : i + size]).sum().backward()

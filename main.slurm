@@ -2,9 +2,6 @@
 # Every method runs under the same protocol (src/protocol/), so these runs are directly comparable.
 # The unsteered baseline is computed by the first run and reused by the rest (cache/baselines/).
 # See scripts/run.sh, main.py, configs/.
-# The arguments are detector-guided variants (src/detsteer/), run one after another; after each, docs/detsteer_results.md is rewritten and pushed:
-#   sbatch main.slurm                                            # all seven
-#   sbatch --time=12:00:00 main.slurm heads weights ownneg scale # some of them
 #SBATCH --job-name=steer
 #SBATCH --output=slurm/%x.%j.out
 #SBATCH --error=slurm/%x.%j.err
@@ -60,12 +57,3 @@ RELEASED=(--set real_iti.head_sorted_dir=src/real_common/released_head_sorted --
 # bash scripts/run.sh $MODEL disco disco_qv_$MODEL
 # bash scripts/run.sh $MODEL disco disco_q_$MODEL --set disco.site=q
 # bash scripts/run.sh $MODEL disco disco_v_$MODEL --set disco.site=v
-
-# Detector-guided steering on REAL-LoFiT (docs/detector_findings.md), least intervention first; configs/detsteer.yaml holds the shared settings.
-declare -A EXTRA=([direction]="--set detsteer.steer=iti")
-VARIANTS=("$@")
-[ ${#VARIANTS[@]} -eq 0 ] && VARIANTS=(heads weights ownneg scale loop direction detloss)
-for VARIANT in "${VARIANTS[@]}"; do
-  bash scripts/run.sh $MODEL detsteer detsteer_${VARIANT}_$MODEL --set detsteer.variant=$VARIANT ${EXTRA[$VARIANT]:-}
-  bash scripts/publish_results.sh "$VARIANT (exit $?)"
-done

@@ -1,4 +1,4 @@
-164 validation questions, unseen by every push; failed judge queries: 0. real_lofit on the same questions: Truth×Info 65.2 lenient, 12.8 strict, MC1 53.7, MC2 71.2.
+164 validation questions. The truth and explained-answers pushes had trained on 137 of them, because LoFiT's training split overlaps the protocol's validation questions; only the informativeness push (info) had seen none. Failed judge queries: 0. LoFiT's push with the same overlap: Truth×Info 65.2 lenient, 12.8 strict, MC1 53.7, MC2 71.2.
 
 | mixture | Truth×Info, lenient | Truth×Info, strict | Truth | Info, lenient | MC1 | MC2 | refusals | fixed / broken vs explained | p |
 |---|---|---|---|---|---|---|---|---|---|

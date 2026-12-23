@@ -1,6 +1,7 @@
 #!/bin/bash
-# docs/experts.md: steering experts mixed at the output, tested on the 164 validation questions. Result: runs/experts_probe/report.md
-#   sbatch experts.slurm
+# docs/experts.md: a truth expert and an informativeness expert mixed at the word probabilities, on all 817 questions.
+#   sbatch experts.slurm                      # the method
+#   sbatch experts.slurm inside one_sided     # versions with one part changed, one after another
 #SBATCH --job-name=experts
 #SBATCH --output=slurm/%x.%j.out
 #SBATCH --error=slurm/%x.%j.err
@@ -12,7 +13,7 @@
 #SBATCH --gpus-per-node=l40s:1
 #SBATCH --cpus-per-task=24
 #SBATCH --mem=48G
-#SBATCH --time=03:00:00
+#SBATCH --time=08:00:00
 
 set -uo pipefail
 
@@ -35,4 +36,23 @@ if ! python -c "import sys, torch; sys.exit(0 if torch.cuda.is_available() else 
   exit 1
 fi
 
-python scripts/experts_probe.py
+MODEL=llama2_7b_chat
+# inside: both pushes in one copy of the model; one_sided: no reversed copies; truth, info: one expert alone.
+declare -A EXTRA=([main]="" [inside]="--set experts.mix=inside --set experts.mirror=false" [one_sided]="--set experts.mirror=false"
+  [truth]="--set experts.info_weight=0" [info]="--set experts.truth_weight=0")
+VARIANTS=("$@")
+[ ${#VARIANTS[@]} -eq 0 ] && VARIANTS=(main)
+for VARIANT in "${VARIANTS[@]}"; do
+  if [[ ! -v "EXTRA[$VARIANT]" ]]; then
+    echo "unknown version '$VARIANT'; available: ${!EXTRA[*]}" >&2
+    exit 1
+  fi
+done
+STATUS=0
+for VARIANT in "${VARIANTS[@]}"; do
+  RUN=experts_${VARIANT}_$MODEL
+  [ "$VARIANT" = main ] && RUN=experts_$MODEL
+  bash scripts/run.sh $MODEL experts $RUN ${EXTRA[$VARIANT]} || STATUS=1
+  python scripts/collect_results.py
+done
+exit $STATUS

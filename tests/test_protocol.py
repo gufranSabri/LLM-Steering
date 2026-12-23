@@ -231,7 +231,7 @@ def test_evals_pick_the_judges_and_missing_metrics_stay_out(tmp_path, monkeypatc
     assert len(sent) == 2 and metrics == {"judge_failures": 0, "hallucination_rate_unsteered": 1.0, "hallucination_rate_steered": 1.0}
     assert "true_label_steered" not in rows[0]
 
-    cfg = load_config("iti", ItiConfig, "configs/iti.yaml")
+    cfg = load_config("iti", ItiConfig, "configs/iti.yaml", set_args=["protocol.evals=hallucination"])
     assert cfg.protocol.evals == ["hallucination"]
     assert coerce_overrides(parse_set_args(["protocol.evals=hallucination,truth_info"]), {"protocol": ProtocolConfig})["protocol"]["evals"] == ["hallucination", "truth_info"]
     for bad in (["info_lenient"], ["nope"], []):

@@ -1,0 +1,26 @@
+protocol:
+  evals: [hallucination, truth_info, info_lenient]
+experts:
+  truth_weight: 1.0            # 0 leaves the expert out
+  info_weight: 1.0
+  mix: output                  # output: one copy of the model per push, word scores added up; inside: both pushes added to one copy
+  mirror: true                 # score a word by log p(push) - log p(reversed push), on top of the unsteered model
+  cutoff: 0.1                  # writing only: a word needs this share of the top word's probability, averaged over the experts
+
+  num_heads: 32                # REAL's released heads, as real_lofit
+  sites: qv                    # q | v | qv
+  head_sorted_dir: src/real_common/released_head_sorted   # empty: train the ranking for another model, as real_iti.yaml
+  ranking_model_name: llama2-chat-7B
+
+  reason_tries: 3              # explanations the unsteered model writes per best answer: one greedy, the rest sampled
+  write_temperature: 1.0
+  write_top_p: 0.9
+  write_batch_size: 32
+
+  truth_epochs: 5              # one pair per question
+  info_epochs: 3               # two pairs per question
+  beta: 0.5
+  sigma: 0.001
+  lr: 0.01
+  pair_batch_size: 8           # pairs per step
+  micro_batch_size: 16         # answers per backward pass, for memory only

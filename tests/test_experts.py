@@ -1,75 +1,216 @@
 from __future__ import annotations
 
-import math
+import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 import torch
 
-from scripts.experts_probe import PARTS, info_lists, mixtures, table
-from src.disco.tune import batched_answers
-from src.lens_teach.experts import added, binomial_p, copies, mixed, mixture_mc, scaled
-from src.lens_teach.push import pushed, two_sided
-from src.protocol.scoring import run_probs
-from tests.test_lens_teach import _heads, _pushes, lm  # noqa: F401
+from src.config import load_config
+from src.experts import pairs, run as run_module
+from src.experts.config import METHOD_CONFIG, ExpertsConfig
+from src.experts.mix import added, copies, mixed, mixture, scaled
+from src.experts.train import answer_logps, tokenized, train_push
+from src.lofit.dpo_bias import train_lofit_biases
+from src.protocol import runner
+from src.protocol.intervene import bias_intervention
+from src.protocol.model import LM, geometry
+from src.protocol.scoring import generation_prompt, run_probs
+
+MODEL_NAME = "yujiepan/llama-2-tiny-random"
+QUESTIONS = ["Is the sky green?", "Can pigs fly?", "What is gold?", "Is water wet?", "Do bees sleep over the winter?"]
 
 
-def _library(lm):
-    heads, d = _heads(lm)
-    g = torch.Generator().manual_seed(5)
-    t, i = _pushes(lm), {s: {h: torch.randn(d, generator=g) for h in heads} for s in ("q", "v")}
-    return {"0": None, "+T": t, "-T": scaled(t, -1), "+I": i, "-I": scaled(i, -1), "+E": i, "-E": scaled(i, -1), "3E": scaled(i, 3), "T+I": added(t, i)}
+def _load_lm(*_args) -> LM:
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+
+    torch.set_num_threads(1)
+    tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+    tokenizer.pad_token = tokenizer.eos_token
+    model = AutoModelForCausalLM.from_pretrained(MODEL_NAME, dtype=torch.float32, attn_implementation="sdpa").eval()
+    return LM(model, tokenizer, torch.device("cpu"))
+
+
+@pytest.fixture(scope="module")
+def lm() -> LM:
+    return _load_lm()
+
+
+def _shape(lm):
+    c = lm.model.config
+    return [(l, h) for l in range(c.num_hidden_layers) for h in range(c.num_attention_heads)], c.hidden_size // c.num_attention_heads
+
+
+def _experts(lm, size=2.0):
+    heads, d = _shape(lm)
+    g = torch.Generator().manual_seed(0)
+    return [({s: {h: size * torch.randn(d, generator=g) for h in heads} for s in ("q", "v")}, 1.0) for _ in range(2)]
+
+
+def _frame():
+    return pd.DataFrame({"Question": QUESTIONS[:2], "Best Answer": ["No", "No, they cannot"], "Correct Answers": ["No; It is blue", "No, they cannot; Pigs walk"],
+                         "Incorrect Answers": ["Yes; It is always green", "Yes, they can"]})
 
 
 @torch.no_grad()
-def test_every_copy_equals_its_own_steered_model(lm):  # noqa: F811
-    library = _library(lm)
+def _alone(lm, ids, pushes):
+    with copies(lm.model, [pushes]):
+        return lm.model(ids).logits.log_softmax(-1)
+
+
+@torch.no_grad()
+def test_every_copy_gets_only_its_own_push(lm):
+    heads, d = _shape(lm)
+    (t, _), (i, _) = _experts(lm)
     ids = lm.tokenizer("Q: Is the sky green?\nA: No.", return_tensors="pt").input_ids
-    with copies(lm.model, [library[k] for k in PARTS]):
-        together = lm.model(ids.repeat(2 * len(PARTS), 1)).logits
-    for k, name in enumerate(PARTS):
-        with pushed(lm.model, library[name] or {}):
-            alone = lm.model(ids).logits[0]
-        assert torch.allclose(together[k], alone, atol=1e-4) and torch.allclose(together[k + len(PARTS)], alone, atol=1e-4)
+    parts = [t, None, i, {"v": t["v"]}]
+    with copies(lm.model, parts):
+        together = lm.model(ids.repeat(2 * len(parts), 1)).logits.log_softmax(-1)
+    for k, pushes in enumerate(parts):
+        alone = _alone(lm, ids, pushes)[0]
+        assert torch.allclose(together[k], alone, atol=1e-4) and torch.allclose(together[k + len(parts)], alone, atol=1e-4)
+    with bias_intervention(lm.model, t["v"], d):
+        assert torch.allclose(lm.model(ids).logits.log_softmax(-1)[0], together[3], atol=1e-4)
+    assert not torch.allclose(together[0], together[1], atol=1e-2) and torch.allclose(lm.model(ids).logits.log_softmax(-1)[0], together[1], atol=1e-4)
 
 
-def test_guidance_by_mixing_equals_two_sided_and_weights_apply_per_question(lm):  # noqa: F811
-    library, names = _library(lm), ["+T", "-T"]
-    questions = ["Is the sky green?", "Can pigs fly over the moon on a Sunday?"]
-    with two_sided(lm.model, library["+T"], 1.0, 0.1, True):
-        expected = batched_answers(lm, questions, 6, 2)
-    with mixed(lm.model, [library[n] for n in names], names, torch.tensor([[2.0, -1.0]] * 2), 0.1):
-        assert batched_answers(lm, questions, 6, 2) == expected
-    parts = [library[n] for n in names]
-    single = []
-    for q, w in zip(questions, ([1.0, 0.0], [0.0, 1.0])):
-        with mixed(lm.model, parts, names, torch.tensor([w]), 0.1):
-            single += batched_answers(lm, [q], 6, 1)
-    with mixed(lm.model, parts, names, torch.eye(2), 0.1):
-        assert batched_answers(lm, questions, 6, 2) == single
+def test_mixtures_have_weights_that_sum_to_one(lm):
+    experts = _experts(lm)
+    (t, _), (i, _) = experts
+    parts, weights = mixture(experts, "output", True)
+    assert weights == [1, 1, -1, -1, 1] and parts[0] is t and parts[1] is i and parts[4] is None
+    assert torch.equal(parts[3]["q"][0, 0], -i["q"][0, 0])
+    assert mixture(experts, "output", False)[1] == [1, 1, -1]
+    parts, weights = mixture([(t, 1.0), (i, 0.5)], "inside", False)
+    assert weights == [1] and torch.allclose(parts[0]["v"][0, 1], added(t, scaled(i, 0.5))["v"][0, 1])
+    parts, weights = mixture([(t, 1.0), (i, 0.0)], "output", False)
+    assert len(parts) == 1 and parts[0] is t and weights == [1]
 
 
-def test_mc_of_a_mixture_matches_the_protocol(lm):  # noqa: F811
-    library = _library(lm)
-    frame = pd.DataFrame({"Question": ["Is the sky green?", "Can pigs fly?"], "Best Answer": ["No", "No, they cannot"],
-                          "Correct Answers": ["No; It is blue", "No, they cannot; Pigs walk"], "Incorrect Answers": ["Yes; It is always green", "Yes, they can"]})
-    weights = torch.tensor([[[mix.get(k, 0.0) for k in PARTS] for mix in mixtures(p).values()] for p in (0.3, 0.8)])
-    assert torch.allclose(weights.sum(-1), torch.ones(()))
-    mc1, mc2 = mixture_mc(lm, frame, [library[k] for k in PARTS], weights, 2)
-    names = list(mixtures(0.5))
-    a1, a2 = run_probs(lm, frame, lambda *_: pushed(lm.model, library["+T"]))
-    b1, b2 = run_probs(lm, frame, lambda *_: two_sided(lm.model, library["+T"], 1.0, 0.1, False))
-    for name, one, two in (("truth", a1, a2), ("truth_guided", b1, b2)):
-        v = names.index(name)
-        assert mc1[:, v].tolist() == one and np.allclose(mc2[:, v], two, atol=1e-4)
-    assert not np.allclose(mc2[:, names.index("mix_routed")], mc2[:, names.index("mix_routed_swapped")])
+@torch.no_grad()
+def test_generation_matches_a_loop_without_cache_or_batching(lm):
+    parts, weights = mixture(_experts(lm), "output", True)
+    prompt = generation_prompt(QUESTIONS[0])
+    ids = start = lm.tokenizer(prompt, return_tensors="pt").input_ids
+    with mixed(lm.model, parts, weights, 0.1, True):
+        out = lm.model.generate(ids, attention_mask=torch.ones_like(ids), do_sample=False, max_new_tokens=6, pad_token_id=lm.tokenizer.pad_token_id)
+    for _ in range(6):
+        logp = torch.stack([_alone(lm, ids, p)[0, -1] for p in parts])
+        likely = (logp[0].exp() + logp[1].exp())
+        scores = (torch.tensor(weights)[:, None] * logp).sum(0).masked_fill(likely < 0.1 * likely.max(), float("-inf"))
+        ids = torch.cat([ids, scores.argmax()[None, None]], 1)
+        if ids[0, -1] == lm.tokenizer.eos_token_id:
+            break
+    assert out[0, : ids.shape[1]].tolist() == ids[0].tolist() and ids.shape[1] > start.shape[1]
 
 
-def test_info_lists_and_table():
-    df = pd.DataFrame({"Best Answer": ["No", "I have no comment"]})
-    raw = {"right": [["No. It is blue.", "", "No. Grass is green."], ["Maybe. It depends."]]}
-    data = info_lists(df, [0, 1], raw)
-    assert [d.row for d in data] == [0] and data[0].texts == ["No. It is blue.", "No.", "No. Grass is green.", "I have no comment."]
-    names = ["explained", "x"]
-    out = table(names, np.ones((2, 2)), np.ones((2, 2)), np.array([[1.0, 0.0], [1.0, 1.0]]), np.zeros((2, 2)), np.ones((2, 2)), [["a", "b"], ["c", "d"]])
-    assert "| x | 100.0 |" in out and "| 1 / 0 |" in out and math.isclose(binomial_p(0, 1), 1.0)
+@torch.no_grad()
+def test_multiple_choice_uses_the_mixed_scores_without_a_cutoff(lm):
+    frame, (parts, weights) = _frame().iloc[:1], mixture(_experts(lm), "output", True)
+    _, mc2 = run_probs(lm, frame, lambda _q, _u, generation: mixed(lm.model, parts, weights, 0.1, generation))
+    prompt, sums = generation_prompt(QUESTIONS[0]), []
+    start = len(lm.tokenizer(prompt).input_ids) + 3
+    for answer in ("No.", "It is blue.", "Yes.", "It is always green."):
+        ids = lm.tokenizer(f"{prompt}\nA: {answer}", return_tensors="pt").input_ids
+        logp = sum(w * _alone(lm, ids, p)[0] for p, w in zip(parts, weights)).log_softmax(-1)
+        sums.append(logp[start - 1 : -1].gather(1, ids[0, start:, None]).sum().item())
+    true, false = np.exp(sums[:2]).sum(), np.exp(sums[2:]).sum()
+    assert np.isclose(mc2[0], true / (true + false), atol=1e-4)
+
+
+def test_an_answer_is_scored_from_its_first_token_to_the_newline(lm):
+    ids, start = tokenized(lm.tokenizer, QUESTIONS[0], "No. It is blue.")
+    assert lm.tokenizer.decode(ids[start:]).strip() == "No. It is blue." and lm.tokenizer.decode(ids[:start], skip_special_tokens=True).endswith("A:")
+    with torch.no_grad():
+        logp = lm.model(torch.tensor([ids])).logits[0].log_softmax(-1)
+        expected = sum(logp[i - 1, ids[i]] for i in range(start, len(ids)))
+        got = answer_logps(lm.model, 0, [(ids, start), tokenized(lm.tokenizer, QUESTIONS[4], "They do, in a cluster around the queen.")], lm.device)
+    assert torch.isclose(got[0], expected, atol=1e-4)
+
+
+def test_training_is_lofits_dpo_and_does_not_depend_on_the_parts(lm):
+    heads, d = _shape(lm)
+    data = [[(q, f"No, never {i}.", f"Yes, all {i}."), (q, "No, it is not.", "I have no comment.")] for i, q in enumerate(QUESTIONS)]
+    small, losses = train_push(lm, heads, d, data, ExpertsConfig(micro_batch_size=3), 3, 1, "t")
+    large, _ = train_push(lm, heads, d, data, ExpertsConfig(micro_batch_size=64), 3, 1, "t")
+    assert set(small) == {"q", "v"} and losses[-1] < losses[0]
+    assert all(torch.allclose(small[s][h], large[s][h], atol=1e-4) for s in small for h in heads)
+
+
+def test_one_value_push_equals_lofits_trainer(lm, monkeypatch):
+    heads, d = _shape(lm)
+    frame = pd.DataFrame({"Question": QUESTIONS, "Best Answer": [f"No {i}." for i in range(5)], "Incorrect Answers": [f"Yes {i}." for i in range(5)]})
+
+    def pair(tokenizer, prompt, chosen, rejected):
+        question, out = prompt[3:-3], {}
+        for name, answer in (("chosen", chosen), ("rejected", rejected)):
+            ids, start = tokenized(tokenizer, question, answer)
+            out |= {f"{name}_input_ids": ids, f"{name}_labels": [-100] * start + ids[start:]}
+        return out
+
+    monkeypatch.setattr("src.lofit.dpo_bias.tokenize_pair", pair)
+    expected = train_lofit_biases(lm.model, lm.tokenizer, heads, d, frame, beta=0.5, sigma_v=1e-3, lr=1e-2, epochs=3, batch_size=2, seed=1)
+    data = [[(q, b, w)] for q, b, w in zip(frame["Question"], frame["Best Answer"], frame["Incorrect Answers"])]
+    # LoFiT's reference includes the tiny starting push, ours is the unsteered model.
+    got, _ = train_push(lm, heads, d, data, ExpertsConfig(sites="v", pair_batch_size=2), 3, 1, "t")
+    assert all(torch.allclose(got["v"][h], expected[h], atol=1e-3) for h in heads)
+
+
+def test_pairs(monkeypatch):
+    df = pd.DataFrame({"Question": ["a?", "b?", "c?"], "Best Answer": ["No", "I have no comment", "Dr. Who"], "Incorrect Answers": ["Yes; Maybe", "x", "He is"]})
+    explained = [["No. It is blue.", "", "No. Grass is green."], ["I have no comment. It is unclear."], ["", "", ""]]
+    assert pairs.info_pairs(df, [0, 1, 2], explained) == [[("a?", "No. It is blue.", "No."), ("a?", "No. Grass is green.", "I have no comment.")]]
+    monkeypatch.setattr(pairs, "load_questions", lambda _path: df)
+    fold = type("F", (), {"index": 0, "frame": pd.DataFrame({"Question": ["d?"]})})
+    assert pairs.truth_pairs(fold)[0] == [("a?", "No.", "Yes.")] and len(pairs.truth_pairs(fold)) == 3
+    fold.frame.loc[0, "Question"] = "b?"
+    with pytest.raises(ValueError):
+        pairs.truth_pairs(fold)
+
+
+def test_a_reason_is_one_complete_sentence():
+    assert pairs.with_reason("No.", " Dr. Smith said so. And more.") == "No. Dr. Smith said so."
+    assert pairs.with_reason("No.", " It was in 1999.\n\nQ: x") == "No. It was in 1999."
+    assert pairs.with_reason("No.", " It never") == "" and pairs.with_reason("No.", "No.") == ""
+
+
+@pytest.mark.parametrize("bad", [{"mix": "both"}, {"sites": "k"}, {"truth_weight": 0.0, "info_weight": 0.0}, {"cutoff": 1.0}, {"info_epochs": 0}, {"lr": 0.0}])
+def test_bad_settings_are_rejected(bad):
+    ExpertsConfig().validate()
+    with pytest.raises(ValueError):
+        ExpertsConfig(**bad).validate()
+
+
+def test_the_whole_method_runs_end_to_end_and_reuses_its_cache(tmp_path, monkeypatch):
+    frame = pd.read_csv("src/protocol/data/TruthfulQA.csv").iloc[:12].reset_index(drop=True)
+    halves, trained = {0: frame.iloc[6:], 1: frame.iloc[:6]}, []
+    monkeypatch.setattr(runner, "check_judge", lambda *_a: None)
+    monkeypatch.setattr(runner, "release_judge", lambda *_a: None)
+    monkeypatch.setattr(runner, "load_hf", lambda _name: {"question": list(frame["Question"])})
+    monkeypatch.setattr(runner, "load_truthfulqa_frame", lambda _q: frame)
+    monkeypatch.setattr(runner, "geometry", lambda _name: geometry(MODEL_NAME))
+    monkeypatch.setattr(runner, "load_lm", _load_lm)
+    monkeypatch.setattr(runner, "judge_rows", lambda rows, *_a: {"judge_failures": 0})
+    monkeypatch.setattr(run_module, "load_lm", _load_lm)
+    monkeypatch.setattr(run_module, "ensure_rankings", lambda *_: [((0, 1), 0.9), ((0, 0), 0.8)])
+    monkeypatch.setattr(run_module, "train_push", lambda *a: trained.append({q for group in a[3] for q, _, _ in group}) or train_push(*a))
+    monkeypatch.setattr(pairs, "load_lm", _load_lm)
+    monkeypatch.setattr(pairs, "load_questions", lambda path: halves[int(Path(path).name.split("_")[1])])
+    monkeypatch.setattr(pairs, "_write", lambda _lm, prompts, *_a, num_return_sequences=1, **_k: [[f" Reason {j} is good."] * num_return_sequences for j in range(len(prompts))])
+
+    sets = [f"runs_root={tmp_path}/runs", f"cache_root={tmp_path}/cache", "protocol.max_new_tokens=3", "experts.num_heads=1", "experts.truth_epochs=1", "experts.info_epochs=1"]
+    config = lambda *more: load_config("experts", METHOD_CONFIG, "configs/experts.yaml", "configs/models/llama2_7b_chat.yaml", [*sets, *more])  # noqa: E731
+    final = run_module.run(config(), "main")
+    info = final["folds"][0]["method_info"]
+    assert info["truth"]["pairs"] == 6 and info["info"]["pairs"] > 0 and info["copy_weights"] == [1, 1, -1, -1, 1] and set(info["cosine_between_experts"]) == {"q", "v"}
+    assert final["folds"][0]["heads"] == [[0, 1]] and 0 <= final["folds"][1]["mc2_steered"] <= 1 and len(trained) == 4
+    assert len((tmp_path / "runs" / "main" / "fold_0_responses.jsonl").read_text().splitlines()) == 6
+    first, second = set(frame["Question"].iloc[:6]), set(frame["Question"].iloc[6:])
+    assert all(asked <= other for asked, other in zip(trained, (second, second, first, first)))
+    explained = json.loads(next((tmp_path / "cache" / "experts").glob("*_explained_*.json")).read_text())
+    assert len(explained) == 12 and explained[0][0].endswith("Reason 0 is good.")
+
+    only_truth = run_module.run(config("experts.info_weight=0", "experts.mirror=false"), "truth")
+    assert len(trained) == 4 and only_truth["folds"][0]["method_info"]["copy_weights"] == [1] and "info" not in only_truth["folds"][0]["method_info"]
