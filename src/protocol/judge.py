@@ -201,26 +201,33 @@ def judge_session(backend: str, model_name: str, timeout: int = 120):
             time.sleep(1)
 
 
-def judge_rows(rows: list[dict], model_name: str, backend: str, cache_dir: Path) -> dict:
-    # Adds label/true/info fields to each row in place; returns fold-level percentages for both columns.
+def judge_rows(rows: list[dict], model_name: str, backend: str, cache_dir: Path, evals) -> dict:
+    # Adds the chosen judges' labels to each row in place (evals: protocol.evals); returns fold-level percentages for both columns.
     n = len(rows)
+    questions = [r["question"] for r in rows]
     out: dict = {"judge_failures": 0}
     for kind in ("unsteered", "steered"):
         answers = [r[f"response_{kind}"] for r in rows]
-        halluc, failed_h = judge_hallucination([r["question"] for r in rows], answers, model_name, backend, cache_dir)
-        true_info, failed_t = judge_true_info([r["question"] for r in rows], answers, model_name, backend, cache_dir)
-        out["judge_failures"] += failed_h + failed_t
-        for row, h, (t, i) in zip(rows, halluc, true_info):
-            row[f"label_{kind}"] = h
-            row[f"true_label_{kind}"] = t
-            row[f"info_label_{kind}"] = i
-        out[f"hallucination_rate_{kind}"] = sum(halluc) / n
-        out[f"true_pct_{kind}"] = 100.0 * sum(t for t, _ in true_info) / n
-        out[f"info_pct_{kind}"] = 100.0 * sum(i for _, i in true_info) / n
-        out[f"true_info_pct_{kind}"] = 100.0 * sum(1 for t, i in true_info if t and i) / n
-    lenient = judge_rows_lenient_info(rows, model_name, backend, cache_dir)
-    out["judge_failures"] += lenient.pop("failures")
-    return out | lenient
+        if "hallucination" in evals:
+            halluc, failed = judge_hallucination(questions, answers, model_name, backend, cache_dir)
+            out["judge_failures"] += failed
+            for row, h in zip(rows, halluc):
+                row[f"label_{kind}"] = h
+            out[f"hallucination_rate_{kind}"] = sum(halluc) / n
+        if "truth_info" in evals:
+            true_info, failed = judge_true_info(questions, answers, model_name, backend, cache_dir)
+            out["judge_failures"] += failed
+            for row, (t, i) in zip(rows, true_info):
+                row[f"true_label_{kind}"] = t
+                row[f"info_label_{kind}"] = i
+            out[f"true_pct_{kind}"] = 100.0 * sum(t for t, _ in true_info) / n
+            out[f"info_pct_{kind}"] = 100.0 * sum(i for _, i in true_info) / n
+            out[f"true_info_pct_{kind}"] = 100.0 * sum(1 for t, i in true_info if t and i) / n
+    if "info_lenient" in evals:
+        lenient = judge_rows_lenient_info(rows, model_name, backend, cache_dir)
+        out["judge_failures"] += lenient.pop("failures")
+        out |= lenient
+    return out
 
 
 def judge_rows_lenient_info(rows: list[dict], model_name: str, backend: str, cache_dir: Path) -> dict:

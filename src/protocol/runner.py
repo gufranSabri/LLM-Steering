@@ -145,7 +145,7 @@ def run_method(cfg: Config, run_name: str, prepare: Callable[[Context], list[Any
     log_stage(log, "JUDGING")
     try:
         for fold, rows, metrics in zip(folds, fold_rows, fold_metrics):
-            metrics.update(judge_rows(rows, p.judge_model, p.judge_backend, ctx.cache_root / "judge"))
+            metrics.update(judge_rows(rows, p.judge_model, p.judge_backend, ctx.cache_root / "judge", p.evals))
             _write_rows(out_dir / f"fold_{fold.index}_responses.jsonl", rows)
     finally:
         release_judge(p.judge_backend, p.judge_model)

@@ -1,6 +1,7 @@
-# Re-judges every runs/<run>/fold_*_responses.jsonl with the current judges, rewrites the labels, metrics.json and report.md, then the results CSVs:
+# Re-judges every runs/<run>/fold_*_responses.jsonl with the current judges, rewrites the labels, metrics.json and report.md, then the results CSVs.
+# Runs the evals in configs/default.yaml (protocol.evals) unless --evals is given; metrics of evals not rerun keep their old values.
 #
-#   python3 scripts/rejudge.py [--substring a,b]
+#   python3 scripts/rejudge.py [--substring a,b] [--evals hallucination,truth_info,info_lenient]
 
 from __future__ import annotations
 
@@ -10,11 +11,13 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts import collect_results
 from src._vendor.llm_judge import release_judge
+from src.config import DEFAULT_CONFIG, ProtocolConfig
 from src.protocol.judge import judge_rows
 from src.protocol.report import METRICS, format_report
 
@@ -23,7 +26,7 @@ RUNS = REPO_ROOT / "runs"
 CACHE = REPO_ROOT / "cache" / "judge"
 
 
-def rejudge(run_dir: Path) -> None:
+def rejudge(run_dir: Path, evals: list[str]) -> None:
     metrics = json.loads((run_dir / "metrics.json").read_text())
     model, backend = metrics["judge_model"], metrics["judge_backend"]
     old = metrics["hallucination_rate_unsteered"], metrics["hallucination_rate_steered"]
@@ -32,10 +35,11 @@ def rejudge(run_dir: Path) -> None:
         rows = [json.loads(line) for line in path.open()]
         if len(rows) != fold["n"]:
             raise ValueError(f"{path}: {len(rows)} rows, metrics.json says {fold['n']}")
-        fold.update(judge_rows(rows, model, backend, CACHE))
+        fold.update(judge_rows(rows, model, backend, CACHE, evals))
         path.write_text("".join(json.dumps(r) + "\n" for r in rows))
     for k in METRICS:
-        metrics[k] = float(np.mean([f[k] for f in metrics["folds"]]))
+        if all(k in f for f in metrics["folds"]):
+            metrics[k] = float(np.mean([f[k] for f in metrics["folds"]]))
     metrics["judge_failures"] = sum(f["judge_failures"] for f in metrics["folds"])
     (run_dir / "metrics.json").write_text(json.dumps(metrics, indent=2))
     (run_dir / "report.md").write_text(format_report(metrics))
@@ -47,15 +51,18 @@ def rejudge(run_dir: Path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--substring", default="", help="comma separated; keep runs whose name contains any of them")
+    parser.add_argument("--evals", default="", help="comma separated; default: protocol.evals in configs/default.yaml")
     args = parser.parse_args()
     substrings = [s.strip() for s in args.substring.split(",") if s.strip()]
+    evals = [s.strip() for s in args.evals.split(",") if s.strip()] or yaml.safe_load(DEFAULT_CONFIG.read_text())["protocol"]["evals"]
+    ProtocolConfig(evals=evals).validate()
     runs = [p.parent for p in sorted(RUNS.glob("*/metrics.json"))
             if (p.parent / "fold_0_responses.jsonl").exists() and (not substrings or any(s in p.parent.name for s in substrings))]
     judges = {(m["judge_backend"], m["judge_model"]) for m in (json.loads((r / "metrics.json").read_text()) for r in runs)}
-    print(f"re-judging {len(runs)} run(s): {', '.join(r.name for r in runs)}", flush=True)
+    print(f"re-judging {len(runs)} run(s) on {', '.join(evals)}: {', '.join(r.name for r in runs)}", flush=True)
     try:
         for run_dir in runs:
-            rejudge(run_dir)
+            rejudge(run_dir, evals)
     finally:
         for backend, model in judges:
             release_judge(backend, model)

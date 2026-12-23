@@ -49,8 +49,13 @@ def main() -> None:
         raise FileNotFoundError(f"no runs/ directory at {RUNS_DIR}")
     rows_by_model: dict[str, list[dict]] = {}
     for metrics_path in sorted(RUNS_DIR.glob("*/metrics.json")):
-        metrics = json.loads(metrics_path.read_text())
-        row = {col: metrics.get(col) for col in COLUMNS} | {"run_name": metrics.get("run_name", metrics_path.parent.name)}
+        try:
+            metrics = json.loads(metrics_path.read_text())
+        except (OSError, json.JSONDecodeError) as e:
+            print(f"skipping {metrics_path}: {e}")
+            continue
+        row = {col: "" if metrics.get(col) is None else metrics[col] for col in COLUMNS}
+        row["run_name"] = metrics.get("run_name") or metrics_path.parent.name
         if substrings and not any(s in row["run_name"] for s in substrings):
             continue
         model_name = row.get("model_name") or "unknown_model"

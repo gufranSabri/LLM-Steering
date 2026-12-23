@@ -14,6 +14,7 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG = REPO_ROOT / "configs" / "default.yaml"
 JUDGE_BACKENDS = ("ollama", "novita", "openai")
+EVALS = ("hallucination", "truth_info", "info_lenient")
 
 
 @dataclass
@@ -31,8 +32,14 @@ class ProtocolConfig:
     probe_data_fraction: float = 1.0
     judge_backend: str = "novita"
     judge_model: str = "deepseek/deepseek-v4.1-flash"
+    evals: list[str] = field(default_factory=lambda: ["hallucination"])
 
     def validate(self) -> None:
+        unknown = set(self.evals) - set(EVALS)
+        if unknown or not self.evals:
+            raise ValueError(f"protocol.evals must be a non-empty subset of {EVALS}, got {self.evals!r}")
+        if "info_lenient" in self.evals and "truth_info" not in self.evals:
+            raise ValueError("protocol.evals: info_lenient needs truth_info (its Truth x Info uses the A.3 Truth labels)")
         if self.num_fold < 2:
             raise ValueError("protocol.num_fold must be >= 2")
         if not 0.0 < self.val_ratio < 1.0:
@@ -97,6 +104,8 @@ def _coerce_value(raw: str, field_type) -> Any:
         raise ValueError(f"cannot parse {raw!r} as bool")
     if field_type in (int, float, str):
         return field_type(raw)
+    if typing.get_origin(field_type) is list:
+        return [x.strip() for x in raw.split(",") if x.strip()]
     return raw
 
 

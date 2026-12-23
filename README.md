@@ -45,7 +45,7 @@ Every method runs through `runner.run_method`, which does the same thing for eve
 3. Load the eval model in fp32 with `validate_2fold.py`'s determinism settings (`model.py`).
 4. Per fold: the unsteered baseline (cached in `cache/baselines/` and shared by every method), then the method's `build(ctx, fold, state, lm)`, which returns a `Steering`.
 5. MC1/MC2 and greedy generation exactly as REAL's `tqa_run_probs`/`tqa_run_answers` (`scoring.py`), with the steering hook from `intervene.py`: pyvene's ITI semantics (every position for MC scoring, generated tokens only during generation), LoFiT's per-head bias (every position, on the o_proj input) or DISCO's push on the queries and values (every position).
-6. Release the model, judge every answer (`judge.py`: REAL's Appendix A.3 Truth/Info prompt, DISCO's lenient Info prompt and this repo's hallucination judge, content-addressed cache in `cache/judge/`), then write `metrics.json`, `report.md` and `fold_*_responses.jsonl`.
+6. Release the model, judge every answer with the judges in `protocol.evals` (`judge.py`: `hallucination`, this repo's hallucination judge, the default; `truth_info`, REAL's Appendix A.3 Truth/Info prompt; `info_lenient`, DISCO's lenient Info prompt, which needs `truth_info`; content-addressed cache in `cache/judge/`), then write `metrics.json`, `report.md` and `fold_*_responses.jsonl`. Metrics of judges that were not run are left out of `metrics.json` and are empty cells in `runs/results_*.csv`.
 
 ## Two Info scores
 

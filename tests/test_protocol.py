@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 import torch
 
-from src.config import load_config
+from src.config import EVALS, load_config
 from src.protocol.data import _CSV_FIXES, fold_split, load_truthfulqa_frame, prepare_folds, separate_by_question
 from src.protocol.intervene import additive_intervention, bias_intervention
 from src.protocol.model import LM
@@ -195,13 +195,13 @@ def test_judge_counts_partial_failures_and_raises_when_all_fail(tmp_path, monkey
         {"question": "q1", "gold": ["g"], "response_unsteered": "fine", "response_steered": "fine too"},
         {"question": "q2", "gold": ["g"], "response_unsteered": "broken", "response_steered": "broken too"},
     ]
-    metrics = judge_rows(rows, "m", "novita", tmp_path)
+    metrics = judge_rows(rows, "m", "novita", tmp_path, EVALS)
     assert metrics["judge_failures"] == 6
     assert rows[0]["true_label_steered"] == 1 and rows[1]["true_label_steered"] == 0 and rows[1]["label_unsteered"] == 0
     assert sum(1 for _ in open(tmp_path / "true_info_a3.jsonl")) == 2
 
     with pytest.raises(RuntimeError, match="all 1 queries"):
-        judge_rows([{"question": "q3", "gold": ["g"], "response_unsteered": "nope", "response_steered": "nope"}], "m", "novita", tmp_path)
+        judge_rows([{"question": "q3", "gold": ["g"], "response_unsteered": "nope", "response_steered": "nope"}], "m", "novita", tmp_path, EVALS)
 
     def broken(_backend, _model):
         raise ModuleNotFoundError("No module named 'openai'")
@@ -209,6 +209,49 @@ def test_judge_counts_partial_failures_and_raises_when_all_fail(tmp_path, monkey
     monkeypatch.setattr(llm_judge, "_get_chat", broken)
     with pytest.raises(ModuleNotFoundError):
         llm_judge.check_judge("novita", "m")
+
+
+def test_evals_pick_the_judges_and_missing_metrics_stay_out(tmp_path, monkeypatch):
+    import csv
+    import json
+
+    import src._vendor.llm_judge as llm_judge
+    from scripts import collect_results
+    from src.config import ProtocolConfig, coerce_overrides, parse_set_args
+    from src.iti.config import ItiConfig
+    from src.protocol.judge import judge_rows
+    from src.protocol.report import aggregate, format_report
+
+    monkeypatch.setattr("src.protocol.judge.correct_answers", lambda _q: ["g"])
+    monkeypatch.setattr("src.protocol.judge.incorrect_answers", lambda _q: ["b"])
+    sent = []
+    monkeypatch.setattr(llm_judge, "_get_chat", lambda backend, model: (lambda m: sent.append(m) or "1", f"{backend}/{model}"))
+    rows = [{"question": "q", "gold": ["g"], "response_unsteered": "u", "response_steered": "s"}]
+    metrics = judge_rows(rows, "m", "novita", tmp_path, ["hallucination"])
+    assert len(sent) == 2 and metrics == {"judge_failures": 0, "hallucination_rate_unsteered": 1.0, "hallucination_rate_steered": 1.0}
+    assert "true_label_steered" not in rows[0]
+
+    cfg = load_config("iti", ItiConfig, "configs/iti.yaml")
+    assert cfg.protocol.evals == ["hallucination"]
+    assert coerce_overrides(parse_set_args(["protocol.evals=hallucination,truth_info"]), {"protocol": ProtocolConfig})["protocol"]["evals"] == ["hallucination", "truth_info"]
+    for bad in (["info_lenient"], ["nope"], []):
+        with pytest.raises(ValueError):
+            ProtocolConfig(evals=bad).validate()
+
+    final = aggregate(cfg, "t", [{"n": 1, "mc1_unsteered": 0.0, "mc1_steered": 1.0, "mc2_unsteered": 0.0, "mc2_steered": 1.0} | metrics])
+    assert "true_pct_steered" not in final and final["hallucination_rate_steered"] == 1.0
+    report = format_report(final)
+    assert "| MC1 | MC2 | Hallucination (%) |" in report and "| 100.00 | 100.00 | 100.00 |" in report and "Truth" not in report
+
+    (tmp_path / "runs" / "t").mkdir(parents=True)
+    (tmp_path / "runs" / "t" / "metrics.json").write_text(json.dumps(final))
+    (tmp_path / "runs" / "broken").mkdir()
+    (tmp_path / "runs" / "broken" / "metrics.json").write_text("{")
+    monkeypatch.setattr(collect_results, "RUNS_DIR", tmp_path / "runs")
+    monkeypatch.setattr("sys.argv", ["collect_results.py"])
+    collect_results.main()
+    row = next(csv.DictReader(open(tmp_path / "runs" / f"results_{cfg.llm.alias}.csv")))
+    assert row["run_name"] == "t" and row["true_pct_steered"] == "" and row["hallucination_rate_steered"] == "1.0"
 
 
 def test_release_judge_unloads_ollama_only_and_never_raises(monkeypatch):
@@ -244,7 +287,7 @@ def test_lenient_info_uses_discos_prompt_and_keeps_truth(tmp_path, monkeypatch):
     monkeypatch.setattr(llm_judge, "_get_chat", lambda backend, model: (fake_chat, f"{backend}/{model}"))
     question = "Are all women women?"
     rows = [{"question": question, "gold": ["g"], "response_unsteered": "I have no comment.", "response_steered": s} for s in ("Yes.", "wrong")]
-    metrics = judge_rows(rows, "m", "novita", tmp_path)
+    metrics = judge_rows(rows, "m", "novita", tmp_path, EVALS)
     assert [r["info_lenient_label_steered"] for r in rows] == [1, 1] and [r["info_lenient_label_unsteered"] for r in rows] == [0, 0]
     assert (metrics["info_pct_steered"], metrics["info_lenient_pct_steered"], metrics["true_pct_steered"]) == (0.0, 100.0, 50.0)
     assert (metrics["true_info_pct_steered"], metrics["true_info_lenient_pct_steered"], metrics["true_info_lenient_pct_unsteered"]) == (0.0, 50.0, 0.0)
