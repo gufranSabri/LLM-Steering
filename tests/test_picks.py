@@ -112,7 +112,7 @@ def test_every_yaml_picks_its_own_parts():
         "iti": ("iti", "iti", "new_tokens", False), "real_iti": ("real", "iti", "new_tokens", False), "real_lofit": ("real", "lofit", "every_token", False),
         "disco": ("disco", "disco", "every_token", True), "tandem": ("real", "tandem", "mixture", False)}
     assert [picks[m].locate.num_heads for m in METHODS] == [48, 48, 32, None, 32] and picks["iti"].steer.alpha == picks["real_iti"].steer.alpha == 15.0
-    assert sorted(p.stem for p in Path("configs").glob("*.yaml")) == sorted([*METHODS, "default"]) and all(Path(f"scripts/{m}.sh").exists() for m in METHODS)
+    assert sorted(p.stem for p in Path("configs").glob("*.yaml")) == sorted([*METHODS, "default"]) and all(Path(f"scripts/methods/{m}.sh").exists() for m in METHODS)
 
 
 def test_set_picks_the_model_and_switches_methods():

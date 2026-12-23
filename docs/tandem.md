@@ -279,11 +279,11 @@ All of them are in [configs/tandem.yaml](../configs/tandem.yaml), grouped by the
 ## Running it
 
 ```bash
-sbatch main.slurm tandem                                                 # runs scripts/tandem.sh as a job
+sbatch main.slurm tandem                                                 # runs scripts/methods/tandem.sh as a job
 python main.py --config configs/tandem.yaml --set model=llama2_7b_chat   # the method itself: runs/tandem_llama2_7b_chat
 ```
 
-[scripts/tandem.sh](../scripts/tandem.sh) holds the main command and, commented out below it, the versions with one part changed: `inside` adds both pushes in one copy, `one_sided` drops the reversed copies, `truth` and `info` keep one expert with its reverse, and the rest change one setting each. The explanations and the trained pushes are kept in `cache/tandem/`, so later runs reuse them.
+[scripts/methods/tandem.sh](../scripts/methods/tandem.sh) holds the main command and, commented out below it, the versions with one part changed: `inside` adds both pushes in one copy, `one_sided` drops the reversed copies, `truth` and `info` keep one expert with its reverse, and the rest change one setting each. The explanations and the trained pushes are kept in `cache/tandem/`, so later runs reuse them.
 
 ## Closest published work
 

@@ -9,7 +9,7 @@ An experiment is a yaml file. `configs/default.yaml` holds what every method sha
 ```bash
 python main.py --config configs/iti.yaml --set model=llama2_7b_chat                                             # runs/iti_llama2_7b_chat
 python main.py --config configs/real_lofit.yaml --run-name iti_lofit --set model=llama2_7b_chat locate.method=iti   # LoFiT's push on ITI's heads
-bash scripts/tandem.sh                # a method's main command; its ablations are below it, commented out
+bash scripts/methods/tandem.sh        # a method's main command; its ablations are below it, commented out
 sbatch main.slurm tandem real_lofit   # the same scripts as a job, one after another; MODEL=llama2_7b sbatch ... for another model
 python scripts/collect_results.py     # every runs/*/metrics.json -> runs/results_<model>.csv and runs/results_<model>_steered.csv
 ```

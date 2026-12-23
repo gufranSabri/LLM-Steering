@@ -25,7 +25,7 @@ export HF_HOME=/home/ahmedubc/scratch/hf_cache
 bash scripts/install.sh #--ollama
 
 # ── STEP 2: RUN A METHOD ────────────────────────────────────────────────────
-# scripts/<method>.sh has every method's main command and its ablations.
+# scripts/methods/<method>.sh has every method's main command and its ablations.
 
 python main.py --config configs/iti.yaml --set model=llama2_7b_chat
 python main.py --config configs/real_iti.yaml --set model=llama2_7b_chat

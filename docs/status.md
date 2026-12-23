@@ -19,7 +19,7 @@ A steering method for an ACL paper that beats `real_lofit` on Truth×Info with L
 
 Still open:
 
-- The versions of `tandem` with one part changed or left out have not been run on all questions. They are commented out in `scripts/tandem.sh`: `inside`, `one_sided`, `truth` and `info` first.
+- The versions of `tandem` with one part changed or left out have not been run on all questions. They are commented out in `scripts/methods/tandem.sh`: `inside`, `one_sided`, `truth` and `info` first.
 
 Settled: training `real_lofit` in the evaluation prompt, the prompt `tandem` trains in, explains 31% of the MC1 gain, 19% of the MC2 gain and none of the Truth×Info gain (`runs/tandem_lofit_prompt_llama2_7b_chat`).
 

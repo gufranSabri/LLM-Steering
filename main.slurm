@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs scripts/<method>.sh for every method named, one after another:
+# Runs scripts/methods/<method>.sh for every method named, one after another:
 #   sbatch main.slurm tandem
 #   MODEL=llama2_7b sbatch main.slurm iti real_lofit
 #SBATCH --job-name=steer
@@ -47,7 +47,7 @@ fi
 
 STATUS=0
 for METHOD in "${METHODS[@]}"; do
-  bash scripts/$METHOD.sh ${MODEL:-llama2_7b_chat} || STATUS=1
+  bash scripts/methods/$METHOD.sh ${MODEL:-llama2_7b_chat} || STATUS=1
   python scripts/collect_results.py
 done
 exit $STATUS

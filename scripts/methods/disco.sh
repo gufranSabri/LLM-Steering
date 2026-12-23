@@ -1,7 +1,7 @@
 #!/bin/bash
-#   bash scripts/disco.sh [model]        as a job: sbatch main.slurm disco
+#   bash scripts/methods/disco.sh [model]        as a job: sbatch main.slurm disco
 # A run that already has a runs/<name>/metrics.json is skipped.
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 MODEL=${1:-llama2_7b_chat}
 
 # Main approach, queries and values: runs/disco_qv_$MODEL

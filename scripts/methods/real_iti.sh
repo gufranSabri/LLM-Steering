@@ -1,7 +1,7 @@
 #!/bin/bash
-#   bash scripts/real_iti.sh [model]        as a job: sbatch main.slurm real_iti
+#   bash scripts/methods/real_iti.sh [model]        as a job: sbatch main.slurm real_iti
 # A run that already has a runs/<name>/metrics.json is skipped.
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 MODEL=${1:-llama2_7b_chat}
 
 # Main approach: runs/real_iti_$MODEL

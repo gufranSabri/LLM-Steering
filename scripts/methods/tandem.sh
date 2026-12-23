@@ -1,7 +1,7 @@
 #!/bin/bash
-#   bash scripts/tandem.sh [model]        as a job: sbatch main.slurm tandem
+#   bash scripts/methods/tandem.sh [model]        as a job: sbatch main.slurm tandem
 # A run that already has a runs/<name>/metrics.json is skipped.
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 MODEL=${1:-llama2_7b_chat}
 
 # Main approach: runs/tandem_$MODEL
