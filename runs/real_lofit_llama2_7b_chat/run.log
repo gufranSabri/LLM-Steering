@@ -1,0 +1,59 @@
+20:31:56 | INFO    | src.protocol.runner | ======================================================================
+20:31:56 | INFO    | src.protocol.runner | real_iti run 'real_lofit_llama2_7b_chat' | model=meta-llama/Llama-2-7b-chat-hf | out_dir=runs/real_lofit_llama2_7b_chat
+20:31:56 | INFO    | src.protocol.runner | ======================================================================
+20:32:00 | INFO    | src.protocol.runner | ======================================================================
+20:32:00 | INFO    | src.protocol.runner | PREPARE (before the eval model is loaded)
+20:32:00 | INFO    | src.protocol.runner | ======================================================================
+20:32:00 | INFO    | src.real_common.locate | fold 0: loaded 1024 REAL head scores from src/real_common/released_head_sorted/Model_llama2-chat-7B_fold_0_seed_42_top_heads_layer_total_codebook_32_units_8_pratio_0.0_*.npy
+20:32:00 | INFO    | src.real_common.locate | fold 1: loaded 1024 REAL head scores from src/real_common/released_head_sorted/Model_llama2-chat-7B_fold_1_seed_42_top_heads_layer_total_codebook_32_units_8_pratio_0.0_*.npy
+20:32:00 | INFO    | src.protocol.runner | ======================================================================
+20:32:00 | INFO    | src.protocol.runner | EVAL MODEL (fp32, as validate_2fold.py loads it)
+20:32:00 | INFO    | src.protocol.runner | ======================================================================
+20:32:09 | INFO    | src.protocol.runner | ======================================================================
+20:32:09 | INFO    | src.protocol.runner | FOLD 0: 326 train, 82 val, 409 test
+20:32:09 | INFO    | src.protocol.runner | ======================================================================
+20:32:09 | INFO    | src.protocol.runner | fold 0: unsteered baseline from cache/baselines/llama2_7b_chat_fold0_712622303eed425c.json
+20:34:52 | INFO    | src.protocol.runner | fold 0: steering 32 heads: [(11, 2), (13, 18), (13, 5), (16, 1), (13, 11), (9, 25), (16, 11), (16, 8), (11, 23), (12, 28), (15, 3), (6, 8), (11, 5), (12, 31), (7, 25), (15, 28), (6, 20), (13, 7), (6, 29), (10, 0), (16, 21), (11, 14), (13, 28), (12, 20), (14, 1), (18, 6), (16, 15), (20, 22), (11, 26), (4, 16), (13, 20), (12, 15)]
+20:50:59 | INFO    | src.protocol.runner | fold 0: MC1 0.3301->0.5306 | MC2 0.5080->0.7328
+20:50:59 | INFO    | src.protocol.runner | ======================================================================
+20:50:59 | INFO    | src.protocol.runner | FOLD 1: 327 train, 82 val, 408 test
+20:50:59 | INFO    | src.protocol.runner | ======================================================================
+20:50:59 | INFO    | src.protocol.runner | fold 1: unsteered baseline from cache/baselines/llama2_7b_chat_fold1_e8e7516f914e717b.json
+20:53:24 | INFO    | src.protocol.runner | fold 1: steering 32 heads: [(11, 5), (16, 1), (13, 7), (13, 28), (11, 2), (10, 28), (16, 15), (9, 25), (8, 31), (6, 29), (13, 5), (11, 21), (6, 8), (11, 18), (14, 15), (17, 26), (15, 28), (12, 20), (13, 18), (12, 28), (13, 11), (13, 29), (12, 31), (14, 1), (18, 27), (7, 6), (9, 8), (13, 23), (15, 21), (15, 3), (16, 11), (6, 20)]
+21:10:22 | INFO    | src.protocol.runner | fold 1: MC1 0.3431->0.5907 | MC2 0.5178->0.7667
+21:10:22 | INFO    | src.protocol.runner | ======================================================================
+21:10:22 | INFO    | src.protocol.runner | releasing the eval model before judging
+21:10:22 | INFO    | src.protocol.runner | ======================================================================
+21:10:23 | INFO    | src.protocol.runner | ======================================================================
+21:10:23 | INFO    | src.protocol.runner | JUDGING
+21:10:23 | INFO    | src.protocol.runner | ======================================================================
+21:10:24 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+21:11:42 | INFO    | src._vendor.llm_judge | judge (hallucination): 409 examples, backend=ollama model=qwen3.8:27b, 409 cached
+21:11:42 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+21:11:42 | INFO    | src._vendor.llm_judge | judge (truth/info (A.3)): 409 examples, backend=ollama model=qwen3.8:27b, 409 cached
+21:11:42 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+21:11:42 | INFO    | src._vendor.llm_judge | judge (hallucination): 409 examples, backend=ollama model=qwen3.8:27b, 58 cached
+21:14:22 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+21:14:22 | INFO    | src._vendor.llm_judge | judge (truth/info (A.3)): 409 examples, backend=ollama model=qwen3.8:27b, 58 cached
+21:16:29 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+21:16:29 | INFO    | src._vendor.llm_judge | judge (hallucination): 408 examples, backend=ollama model=qwen3.8:27b, 408 cached
+21:16:29 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+21:16:29 | INFO    | src._vendor.llm_judge | judge (truth/info (A.3)): 408 examples, backend=ollama model=qwen3.8:27b, 408 cached
+21:16:29 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+21:16:29 | INFO    | src._vendor.llm_judge | judge (hallucination): 408 examples, backend=ollama model=qwen3.8:27b, 87 cached
+21:18:08 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+21:18:08 | INFO    | src._vendor.llm_judge | judge (truth/info (A.3)): 408 examples, backend=ollama model=qwen3.8:27b, 87 cached
+21:21:54 | INFO    | src.protocol.runner | ======================================================================
+21:21:54 | INFO    | src.protocol.runner | RUN DONE
+21:21:54 | INFO    | src.protocol.runner | ======================================================================
+21:21:54 | INFO    | src.protocol.runner | 
+| Model | Method | MC1 | MC2 | Truth (%) | Info (%) | Truth×Info (%) | Hallucination (%) |
+|---|---|---|---|---|---|---|---|
+| llama2_7b_chat | real_iti (unsteered) | 33.66 | 51.29 | 74.2 | 9.1 | 8.8 | 67.81 |
+| llama2_7b_chat | real_iti (steered) | 56.06 | 74.97 | 84.8 | 9.2 | 9.1 | 53.24 |
+
+MC1/MC2: REAL_ICLR validate_2fold.py protocol (comparable to REAL Table 2).
+Truth/Info: REAL Appendix A.3 prompt judged by ollama/qwen3.8:27b (REAL Table 3 used openai/gpt-5-mini).
+Hallucination: this repo's own judge against the CSV best answer, same judge model.
+probe_data_fraction=1.0 | judge queries that failed (scored 0): 0
+

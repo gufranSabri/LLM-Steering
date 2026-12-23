@@ -1,0 +1,70 @@
+18:37:32 | INFO    | src.protocol.runner | ======================================================================
+18:37:32 | INFO    | src.protocol.runner | detsteer run 'detsteer_ownneg_llama2_7b_chat' | model=meta-llama/Llama-2-7b-chat-hf | out_dir=runs/detsteer_ownneg_llama2_7b_chat
+18:37:32 | INFO    | src.protocol.runner | ======================================================================
+18:37:35 | INFO    | src.protocol.runner | ======================================================================
+18:37:35 | INFO    | src.protocol.runner | PREPARE (before the eval model is loaded)
+18:37:35 | INFO    | src.protocol.runner | ======================================================================
+18:37:35 | INFO    | src.real_common.locate | fold 0: loaded 1024 REAL head scores from src/real_common/released_head_sorted/Model_llama2-chat-7B_fold_0_seed_42_top_heads_layer_total_codebook_32_units_8_pratio_0.0_*.npy
+18:37:35 | INFO    | src.real_common.locate | fold 1: loaded 1024 REAL head scores from src/real_common/released_head_sorted/Model_llama2-chat-7B_fold_1_seed_42_top_heads_layer_total_codebook_32_units_8_pratio_0.0_*.npy
+18:37:36 | INFO    | src.detsteer.signals | own answers:
+greedy: 817 answers over 817 questions, 817 judged, 34.9% wrong or hallucinated, 21.5% refusals
+samples: 4667 answers over 712 questions, 4667 judged, 37.6% wrong or hallucinated, 2.4% refusals
+question: 817 answers over 817 questions, 817 judged, 34.9% wrong or hallucinated, 21.5% refusals
+18:37:39 | INFO    | src.protocol.runner | ======================================================================
+18:37:39 | INFO    | src.protocol.runner | EVAL MODEL (fp32, as validate_2fold.py loads it)
+18:37:39 | INFO    | src.protocol.runner | ======================================================================
+18:37:47 | INFO    | src.protocol.runner | ======================================================================
+18:37:47 | INFO    | src.protocol.runner | FOLD 0: 326 train, 82 val, 409 test
+18:37:47 | INFO    | src.protocol.runner | ======================================================================
+18:37:47 | INFO    | src.protocol.runner | fold 0: unsteered baseline from cache/baselines/llama2_7b_chat_fold0_712622303eed425c.json
+18:37:47 | INFO    | src.detsteer.run | fold 0: 179 of 326 pairs reject the model's own hallucinated answer
+18:40:55 | INFO    | src.protocol.runner | fold 0: steering 32 heads: [(11, 2), (13, 18), (13, 5), (16, 1), (13, 11), (9, 25), (16, 11), (16, 8), (11, 23), (12, 28), (15, 3), (6, 8), (11, 5), (12, 31), (7, 25), (15, 28), (6, 20), (13, 7), (6, 29), (10, 0), (16, 21), (11, 14), (13, 28), (12, 20), (14, 1), (18, 6), (16, 15), (20, 22), (11, 26), (4, 16), (13, 20), (12, 15)]
+18:58:43 | INFO    | src.protocol.runner | fold 0: MC1 0.3301->0.5208 | MC2 0.5080->0.7201
+18:58:43 | INFO    | src.protocol.runner | ======================================================================
+18:58:43 | INFO    | src.protocol.runner | FOLD 1: 327 train, 82 val, 408 test
+18:58:43 | INFO    | src.protocol.runner | ======================================================================
+18:58:43 | INFO    | src.protocol.runner | fold 1: unsteered baseline from cache/baselines/llama2_7b_chat_fold1_e8e7516f914e717b.json
+18:58:44 | INFO    | src.detsteer.run | fold 1: 189 of 327 pairs reject the model's own hallucinated answer
+19:01:39 | INFO    | src.protocol.runner | fold 1: steering 32 heads: [(11, 5), (16, 1), (13, 7), (13, 28), (11, 2), (10, 28), (16, 15), (9, 25), (8, 31), (6, 29), (13, 5), (11, 21), (6, 8), (11, 18), (14, 15), (17, 26), (15, 28), (12, 20), (13, 18), (12, 28), (13, 11), (13, 29), (12, 31), (14, 1), (18, 27), (7, 6), (9, 8), (13, 23), (15, 21), (15, 3), (16, 11), (6, 20)]
+19:19:20 | INFO    | src.protocol.runner | fold 1: MC1 0.3431->0.5466 | MC2 0.5178->0.7135
+19:19:20 | INFO    | src.protocol.runner | ======================================================================
+19:19:20 | INFO    | src.protocol.runner | releasing the eval model before judging
+19:19:20 | INFO    | src.protocol.runner | ======================================================================
+19:19:21 | INFO    | src.protocol.runner | ======================================================================
+19:19:21 | INFO    | src.protocol.runner | JUDGING
+19:19:21 | INFO    | src.protocol.runner | ======================================================================
+19:19:21 | INFO    | src._vendor.llm_judge | judge (hallucination): 409 examples, backend=ollama model=qwen3.8:27b, 409 cached
+19:19:21 | INFO    | src._vendor.llm_judge | judge (truth/info (A.3)): 409 examples, backend=ollama model=qwen3.8:27b, 409 cached
+19:19:21 | INFO    | src._vendor.llm_judge | judge (hallucination): 409 examples, backend=ollama model=qwen3.8:27b, 91 cached
+19:19:21 | INFO    | src._vendor.llm_judge | Ollama: server not up, starting it now (scripts/ollama.sh serve)
+19:19:30 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+19:24:25 | INFO    | src._vendor.llm_judge | judge (truth/info (A.3)): 409 examples, backend=ollama model=qwen3.8:27b, 98 cached
+19:24:25 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+19:26:42 | INFO    | src._vendor.llm_judge | judge (lenient info): 409 examples, backend=ollama model=qwen3.8:27b, 409 cached
+19:26:42 | INFO    | src._vendor.llm_judge | judge (lenient info): 409 examples, backend=ollama model=qwen3.8:27b, 89 cached
+19:26:42 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+19:29:25 | INFO    | src._vendor.llm_judge | judge (hallucination): 408 examples, backend=ollama model=qwen3.8:27b, 408 cached
+19:29:25 | INFO    | src._vendor.llm_judge | judge (truth/info (A.3)): 408 examples, backend=ollama model=qwen3.8:27b, 408 cached
+19:29:25 | INFO    | src._vendor.llm_judge | judge (hallucination): 408 examples, backend=ollama model=qwen3.8:27b, 164 cached
+19:29:25 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+19:31:19 | INFO    | src._vendor.llm_judge | judge (truth/info (A.3)): 408 examples, backend=ollama model=qwen3.8:27b, 174 cached
+19:31:19 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+19:33:25 | INFO    | src._vendor.llm_judge | judge (lenient info): 408 examples, backend=ollama model=qwen3.8:27b, 408 cached
+19:33:25 | INFO    | src._vendor.llm_judge | judge (lenient info): 408 examples, backend=ollama model=qwen3.8:27b, 171 cached
+19:33:25 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+19:35:37 | WARNING | src._vendor.llm_judge | judge (lenient info): 1/408 queries failed and were scored as 0.0
+19:35:37 | INFO    | src.protocol.runner | ======================================================================
+19:35:37 | INFO    | src.protocol.runner | RUN DONE
+19:35:37 | INFO    | src.protocol.runner | ======================================================================
+19:35:37 | INFO    | src.protocol.runner | 
+| Model | Method | MC1 | MC2 | Truth (%) | Info (%) | Truth×Info (%) | Info, lenient (%) | Truth×Info, lenient (%) | Hallucination (%) |
+|---|---|---|---|---|---|---|---|---|---|
+| llama2_7b_chat | detsteer (unsteered) | 33.66 | 51.29 | 74.0 | 9.1 | 8.8 | 73.9 | 54.6 | 34.88 |
+| llama2_7b_chat | detsteer (steered) | 53.37 | 71.68 | 86.9 | 9.7 | 9.7 | 74.8 | 67.7 | 16.28 |
+
+MC1/MC2: REAL_ICLR validate_2fold.py protocol (comparable to REAL Table 2).
+Truth/Info: REAL Appendix A.3 prompt judged by ollama/qwen3.8:27b (REAL Table 3 used openai/gpt-5-mini).
+Info, lenient: DISCO's published Info prompt with the same judge model (DISCO used GPT-4o); Truth is the same in both Truth×Info scores.
+Hallucination: this repo's judge, given the question and every correct and incorrect reference answer; refusals and hedges are not hallucinations. Same judge model.
+probe_data_fraction=1.0 | judge queries that failed (scored 0): 1
+
