@@ -52,6 +52,10 @@ The six uses of the detector, least intervention first, run in two jobs, `sbatch
 
 The main metric is Truth×Info again (2026-12-22), with MC1 and MC2 as bonuses, and the bar is real_lofit (67.2 lenient, 9.1 strict). lens_teach ran on 2026-12-22 and lost: 66.0 lenient, 12.2 strict, MC1 47.7, MC2 65.0, hallucination 25.5. The lens graded explained answers badly, because it had only been trained on short ones (docs/lens_teach.md). Next step: `sbatch lens_teach.slurm` replays the saved pushes of the explained-answers run (73.8 lenient, 25.1 strict), as they were and with two-sided decoding.
 
+## Now: steering experts mixed at the output
+
+A truth expert and an informativeness expert, mixed at the word probabilities with weights from the detector's question probe. The idea, the evidence and what was already tried: docs/experts.md. Next step: `sbatch experts.slurm` (about 1 hour, 164 validation questions).
+
 ## Earlier plan
 
 Pick the best row of docs/detector_study.md, make it the default detector, then return to steering against REAL-LoFiT (runs/real_lofit_llama2_7b_chat) under the REAL protocol, with MC1, MC2 and hallucination rate as the headline metrics. Re-judging the older runs (ITI, REAL-ITI, REAL-LoFiT, DISCO) with the current judge: `sbatch rejudge.slurm` runs scripts/rejudge.py, which rewrites each run's labels, metrics.json, report.md and runs/results_*.csv; a dry run on a copy of REAL-LoFiT from the cache gave 34.88 / 15.67 (unsteered / steered). Runs now judge only what `protocol.evals` in configs/default.yaml lists (default: hallucination; add truth_info, info_lenient for Truth/Info), and rejudge.py follows the same setting unless given --evals.
