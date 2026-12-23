@@ -50,4 +50,4 @@ The six uses of the detector, least intervention first, run in two jobs, `sbatch
 
 ## Next
 
-Pick the best row of docs/detector_study.md, make it the default detector, then return to steering against REAL-LoFiT (runs/real_lofit_llama2_7b_chat) under the REAL protocol, with MC1, MC2 and hallucination rate as the headline metrics. Re-judging the baselines' metrics with the current judge is still open.
+Pick the best row of docs/detector_study.md, make it the default detector, then return to steering against REAL-LoFiT (runs/real_lofit_llama2_7b_chat) under the REAL protocol, with MC1, MC2 and hallucination rate as the headline metrics. Re-judging the older runs (ITI, REAL-ITI, REAL-LoFiT, DISCO) with the current judge: `sbatch rejudge.slurm` runs scripts/rejudge.py, which rewrites each run's labels, metrics.json, report.md and runs/results_*.csv; a dry run on a copy of REAL-LoFiT from the cache gave 34.88 / 15.67 (unsteered / steered).
