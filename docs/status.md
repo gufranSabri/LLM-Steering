@@ -54,11 +54,11 @@ The main metric is Truth×Info again (2026-12-22), with MC1 and MC2 as bonuses, 
 
 ## Now: steering experts mixed at the output
 
-A truth expert and an informativeness expert, mixed at the word probabilities with weights from the detector's question probe. The idea, the evidence and what was already tried: docs/experts.md. Next step: `sbatch experts.slurm` (about 1 hour, 164 validation questions).
+A truth expert and an informativeness expert, mixed at the word probabilities with weights from the detector's question probe. The idea, the evidence and what was already tried: docs/experts.md. Result on 164 validation questions: with equal weights, TxI 73.8 lenient / 19.5 strict and MC 64.6 / 79.7, against 65.2 / 12.8 and 53.7 / 71.2 for real_lofit. The router does not beat swapped weights, so it is dropped. No full run on all 817 questions yet.
 
 ## Now: learning when and where to push
 
-One push for the opening words and one for the rest, on a learned mask over every head's queries, keys and values, trained with LoFiT's pairs and loss. The idea, the evidence and the four runs: docs/phased.md. Next step: `sbatch phased.slurm` (about 1 hour per variant, all 817 questions), after `sbatch experts.slurm`.
+One push for the opening words and one for the rest, on a learned mask over every head's queries, keys and values, trained with LoFiT's pairs and loss. The idea, the evidence and the four runs: docs/phased.md. `sbatch phased.slurm` is running. Fold 0 of main: MC 53.8 / 75.0, against 53.1 / 73.3 for real_lofit on that fold. The mask kept only values, probably because of scale (docs/phased.md, Risks).
 
 ## Earlier plan
 
