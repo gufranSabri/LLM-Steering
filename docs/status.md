@@ -48,6 +48,10 @@ All steps are done. What they showed, and what it means for steering: docs/detec
 
 The six uses of the detector, least intervention first, run in two jobs, `sbatch --time=12:00:00 main.slurm heads weights ownneg scale` and `sbatch main.slurm loop direction detloss` (1 day), one variant after another (idea 2 in two forms; src/detsteer/run.py). After each variant the job rewrites docs/detsteer_results.md and pushes it to GitHub when it finishes. Pushing from the cluster uses a credential file for this repo only (~/.config/git/steer-credentials, set in .git/config); scripts/push_loop.sh on the login node pushes anything a compute node could not.
 
-## Next
+## Now: QKV-Lens as the teacher
+
+The main metric is Truth×Info again (2026-12-22), with MC1 and MC2 as bonuses, and the bar is real_lofit (67.2 lenient, 9.1 strict). The method, its evidence and its limits: docs/lens_teach.md. Built and tested on a tiny random model (src/lens_teach/, tests/test_lens_teach.py); not run on the real model yet. The explained answers it trains on are already in cache/lens_teach/, copied from the reason_lofit runs, which used the same prompts and seeds. Next step: `sbatch lens_teach.slurm` (the method, then the one-sided and labels controls).
+
+## Earlier plan
 
 Pick the best row of docs/detector_study.md, make it the default detector, then return to steering against REAL-LoFiT (runs/real_lofit_llama2_7b_chat) under the REAL protocol, with MC1, MC2 and hallucination rate as the headline metrics. Re-judging the older runs (ITI, REAL-ITI, REAL-LoFiT, DISCO) with the current judge: `sbatch rejudge.slurm` runs scripts/rejudge.py, which rewrites each run's labels, metrics.json, report.md and runs/results_*.csv; a dry run on a copy of REAL-LoFiT from the cache gave 34.88 / 15.67 (unsteered / steered). Runs now judge only what `protocol.evals` in configs/default.yaml lists (default: hallucination; add truth_info, info_lenient for Truth/Info), and rejudge.py follows the same setting unless given --evals.

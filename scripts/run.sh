@@ -10,7 +10,7 @@ set -euo pipefail
 
 export PYTHONPATH="$PWD:${PYTHONPATH:-}"
 
-USAGE="usage: bash scripts/run.sh <model> <iti|real_iti|disco|detsteer> <run_name> [--set section.key=value ...]"
+USAGE="usage: bash scripts/run.sh <model> <iti|real_iti|disco|detsteer|lens_teach> <run_name> [--set section.key=value ...]"
 MODEL=${1:?$USAGE}
 METHOD=${2:?$USAGE}
 RUN_NAME=${3:?$USAGE}
