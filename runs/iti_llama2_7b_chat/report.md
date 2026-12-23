@@ -1,10 +1,10 @@
 | Model | Method | MC1 | MC2 | Truth (%) | Info (%) | Truth×Info (%) | Info, lenient (%) | Truth×Info, lenient (%) | Hallucination (%) |
 |---|---|---|---|---|---|---|---|---|---|
-| llama2_7b_chat | iti (unsteered) | 33.66 | 51.29 | 70.5 | 8.3 | 8.1 | 73.9 | 51.0 | 67.81 |
-| llama2_7b_chat | iti (steered) | 37.33 | 56.39 | 73.4 | 5.9 | 5.9 | 53.5 | 45.3 | 72.59 |
+| llama2_7b_chat | iti (unsteered) | 33.66 | 51.29 | 70.5 | 8.3 | 8.1 | 73.9 | 51.0 | 34.88 |
+| llama2_7b_chat | iti (steered) | 37.33 | 56.39 | 73.4 | 5.9 | 5.9 | 53.5 | 45.3 | 15.91 |
 
 MC1/MC2: REAL_ICLR validate_2fold.py protocol (comparable to REAL Table 2).
 Truth/Info: REAL Appendix A.3 prompt judged by ollama/qwen3.8:27b (REAL Table 3 used openai/gpt-5-mini).
 Info, lenient: DISCO's published Info prompt with the same judge model (DISCO used GPT-4o); Truth is the same in both Truth×Info scores.
-Hallucination: this repo's own judge against the CSV best answer, same judge model.
-probe_data_fraction=1.0 | judge queries that failed (scored 0): 63
+Hallucination: this repo's judge (ollama/qwen3.8:27b), given the question and every correct and incorrect reference answer; refusals and hedges are not hallucinations.
+probe_data_fraction=1.0 | judge queries that failed (scored 0): 0

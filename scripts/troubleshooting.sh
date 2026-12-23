@@ -6,7 +6,7 @@
 
 # salloc --gpus-per-node=l40s:1 --cpus-per-task=24 --mem=24G --time=3:00:00 --account=aip-lsigal
 # salloc --gpus-per-node=l40s:1 --cpus-per-task=24 --mem=24G --time=12:00:00 --account=aip-lsigal
-# salloc --gpus-per-node=h100:1 --cpus-per-task=24 --mem=60G --time=3:00:00 --account=aip-lsigal
+# salloc --gpus-per-node=h100:1 --cpus-per-task=24 --mem=24G --time=3:00:00 --account=aip-lsigal
 
 # ── STEP 1: ENVIRONMENT ────────────────────────────────────────────────────
 # scripts/install.sh is the single source of truth for dependencies -- there
@@ -42,3 +42,4 @@ bash scripts/run.sh qwen2.5_7b_instruct real_iti real_iti_qwen_instruct_gpt5mini
 
 # Another model:
 bash scripts/run.sh llama_7b iti iti_llama7b
+

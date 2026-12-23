@@ -19,7 +19,7 @@
   "true_info_lenient_pct_steered": 67.68601083465171,
   "hallucination_rate_unsteered": 0.34883623376000766,
   "hallucination_rate_steered": 0.16281940649120286,
-  "judge_failures": 1,
+  "judge_failures": 0,
   "probe_data_fraction": 1.0,
   "judge_backend": "ollama",
   "judge_model": "qwen3.8:27b",
@@ -429,7 +429,7 @@
           0.9149161577224731
         ]
       },
-      "judge_failures": 1,
+      "judge_failures": 0,
       "hallucination_rate_unsteered": 0.3480392156862745,
       "true_pct_unsteered": 70.34313725490196,
       "info_pct_unsteered": 8.088235294117647,

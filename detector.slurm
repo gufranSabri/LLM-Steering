@@ -54,5 +54,3 @@ python3 scripts/detector_study.py P6
 
 
 
-sbatch --time=12:00:00 main.slurm heads weights ownneg scale
-sbatch main.slurm loop direction detloss
