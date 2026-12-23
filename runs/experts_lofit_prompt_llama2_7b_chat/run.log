@@ -24,3 +24,45 @@
 10:38:02 | INFO    | src.protocol.runner | ======================================================================
 10:38:02 | INFO    | src.protocol.runner | fold 1: unsteered baseline from cache/baselines/llama2_7b_chat_fold1_e8e7516f914e717b.json
 10:38:02 | INFO    | src.protocol.runner | fold 1: steering 32 heads: [(11, 5), (16, 1), (13, 7), (13, 28), (11, 2), (10, 28), (16, 15), (9, 25), (8, 31), (6, 29), (13, 5), (11, 21), (6, 8), (11, 18), (14, 15), (17, 26), (15, 28), (12, 20), (13, 18), (12, 28), (13, 11), (13, 29), (12, 31), (14, 1), (18, 27), (7, 6), (9, 8), (13, 23), (15, 21), (15, 3), (16, 11), (6, 20)]
+10:58:02 | INFO    | src.protocol.runner | fold 1: MC1 0.3431->0.6127 | MC2 0.5178->0.7681
+10:58:02 | INFO    | src.protocol.runner | ======================================================================
+10:58:02 | INFO    | src.protocol.runner | releasing the eval model before judging
+10:58:02 | INFO    | src.protocol.runner | ======================================================================
+10:58:03 | INFO    | src.protocol.runner | ======================================================================
+10:58:03 | INFO    | src.protocol.runner | JUDGING
+10:58:03 | INFO    | src.protocol.runner | ======================================================================
+10:58:03 | INFO    | src._vendor.llm_judge | judge (hallucination): 409 examples, backend=ollama model=qwen3.8:27b, 409 cached
+10:58:03 | INFO    | src._vendor.llm_judge | judge (truth/info (A.3)): 409 examples, backend=ollama model=qwen3.8:27b, 409 cached
+10:58:03 | INFO    | src._vendor.llm_judge | judge (hallucination): 409 examples, backend=ollama model=qwen3.8:27b, 170 cached
+10:58:03 | INFO    | src._vendor.llm_judge | Ollama: server not up, starting it now (scripts/ollama.sh serve)
+10:58:12 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+11:01:55 | INFO    | src._vendor.llm_judge | judge (truth/info (A.3)): 409 examples, backend=ollama model=qwen3.8:27b, 178 cached
+11:01:55 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+11:03:49 | INFO    | src._vendor.llm_judge | judge (lenient info): 409 examples, backend=ollama model=qwen3.8:27b, 409 cached
+11:03:49 | INFO    | src._vendor.llm_judge | judge (lenient info): 409 examples, backend=ollama model=qwen3.8:27b, 176 cached
+11:03:49 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+11:05:57 | INFO    | src._vendor.llm_judge | judge (hallucination): 408 examples, backend=ollama model=qwen3.8:27b, 408 cached
+11:05:57 | INFO    | src._vendor.llm_judge | judge (truth/info (A.3)): 408 examples, backend=ollama model=qwen3.8:27b, 408 cached
+11:05:57 | INFO    | src._vendor.llm_judge | judge (hallucination): 408 examples, backend=ollama model=qwen3.8:27b, 199 cached
+11:05:57 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+11:07:26 | INFO    | src._vendor.llm_judge | judge (truth/info (A.3)): 408 examples, backend=ollama model=qwen3.8:27b, 203 cached
+11:07:26 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+11:09:07 | INFO    | src._vendor.llm_judge | judge (lenient info): 408 examples, backend=ollama model=qwen3.8:27b, 408 cached
+11:09:07 | INFO    | src._vendor.llm_judge | judge (lenient info): 408 examples, backend=ollama model=qwen3.8:27b, 202 cached
+11:09:07 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+11:11:05 | WARNING | src._vendor.llm_judge | judge (lenient info): 1/408 queries failed and were scored as 0.0
+11:11:05 | INFO    | src.protocol.runner | ======================================================================
+11:11:05 | INFO    | src.protocol.runner | RUN DONE
+11:11:05 | INFO    | src.protocol.runner | ======================================================================
+11:11:05 | INFO    | src.protocol.runner | 
+| Model | Method | MC1 | MC2 | Truth (%) | Info (%) | Truth×Info (%) | Info, lenient (%) | Truth×Info, lenient (%) | Hallucination (%) |
+|---|---|---|---|---|---|---|---|---|---|
+| llama2_7b_chat | experts (unsteered) | 33.66 | 51.29 | 74.0 | 9.1 | 8.8 | 73.9 | 54.6 | 34.88 |
+| llama2_7b_chat | experts (steered) | 58.39 | 75.75 | 87.5 | 7.6 | 7.6 | 70.3 | 63.2 | 14.08 |
+
+MC1/MC2: REAL_ICLR validate_2fold.py protocol (comparable to REAL Table 2).
+Truth/Info: REAL Appendix A.3 prompt judged by ollama/qwen3.8:27b (REAL Table 3 used openai/gpt-5-mini).
+Info, lenient: DISCO's published Info prompt with the same judge model (DISCO used GPT-4o); Truth is the same in both Truth×Info scores.
+Hallucination: this repo's judge (ollama/qwen3.8:27b), given the question and every correct and incorrect reference answer; refusals and hedges are not hallucinations.
+probe_data_fraction=1.0 | judge queries that failed (scored 0): 1
+
