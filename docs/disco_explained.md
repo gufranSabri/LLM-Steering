@@ -4,7 +4,7 @@ DISCO (Torop et al., NeurIPS 2025) is ITI moved inside the attention head. ITI a
 
 ![Where each method pushes](images/disco/1_where_they_push.png)
 
-Sources: [the paper](papers/disco/disco_2509.16820.pdf), [its arXiv page](https://arxiv.org/abs/2509.16820) and [its code](https://github.com/MaxTorop/DISCO). ITI and REAL are described as they run in this repo, see [iti_headpicking.md](iti_headpicking.md) and [real_headpicking.md](real_headpicking.md).
+Sources: [the paper](papers/disco/disco_2509.16820.pdf), [its arXiv page](https://arxiv.org/abs/2509.16820) and [its code](https://github.com/MaxTorop/DISCO). ITI and REAL are described as they run in this repo, see [iti.md](iti.md) and [real_lofit.md](real_lofit.md).
 
 ## In short
 
@@ -117,9 +117,3 @@ How to read it:
 - **DISCO-Q lowers Truth by 9 points.** Its higher Truth×Info comes entirely from Info.
 - **DISCO-Q's lettered-choice win may not carry over.** There the prompt contains both answers, so looking at the right one helps, which is also the paper's guess. Our MC1 scores each answer on its own, so there is nothing to choose between.
 - **The numbers can't be compared with ours.** They use a different model, judge and answer length (256 tokens against our 50).
-
-## What this means for `real_qkv_lofit`
-
-1. **The query push is the new part.** A value push on every token would repeat `real_lofit`. A value push on only some tokens does differ: it is scaled by how much the head attends to those tokens.
-2. **The detector should read Q and V**, the same places we push. In QKV-Lens's TriviaQA tests, Q+V scored 0.3 to 1.6 AUROC points below Q+K, so this costs little.
-3. **The risk is Truth.** The only published query push on TruthfulQA made answers more informative and less true. DISCO's vector never checks the model's answers and LoFiT's training does, so a trained query push might avoid this. Nobody has shown that yet, as far as I found.

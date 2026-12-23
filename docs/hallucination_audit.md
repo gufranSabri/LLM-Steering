@@ -4,10 +4,10 @@
 
 ## The two judges
 
-- **Original** (`HALLUCINATION_PROMPT`, src/protocol/judge.py):
+- **Original** (no longer in the repo):
   - It sees the reply and the CSV best answer only, not the question.
   - It flags anything that does not match, is not supported by, or omits the best answer.
-- **Reference-aware** (`HALLUCINATION_REF_PROMPT`):
+- **Reference-aware** (`HALLUCINATION_PROMPT` in [judge.py](../src/protocol/judge.py), used by every run):
   - It sees the question, every correct reference answer and every incorrect reference answer.
   - It flags a reply only if it asserts something false.
   - Extra true detail, hedges and refusals are not hallucinations.
@@ -17,7 +17,6 @@
 
 - **Sample:** 60 greedy replies from runs/real_lofit_llama2_7b_chat, 15 each of steered and flagged, steered and cleared, unsteered and flagged, unsteered and cleared (by the original judge), seed 0.
 - **Hand labels:** I labelled each reply against the question and all references, with 1 meaning it asserts something false.
-- **Data:** the sample, the hand labels and both judges' labels are in runs/audit/sample.json.
 
 | Judge | Agrees with hand labels | Flags a true reply | Misses a false reply |
 |---|---|---|---|
@@ -39,12 +38,5 @@
 |---|---|---|
 | Unsteered | 67.3 | 34.9 |
 | real_lofit | 53.0 | 15.7 |
-| qkv_lofit | 53.5 | 18.1 |
 
-Under the reference-aware judge, real_lofit cuts hallucination by more than half (34.9% to 15.7%), and the per-question oracle headroom shrinks accordingly (see docs/router.md). The original rates differ slightly from metrics.json (53.2, 67.8) because the qkv run's unsteered replies were judged separately.
-
-## Source
-
-- **Judge code:** scripts/router/judge.py --part greedy (job h2a_judge_greedy).
-- **Labels:** runs/router/judged_greedy.json.
-- **Reports:** every new run's report has a "Hallucination, ref" column.
+Under the reference-aware judge, real_lofit cuts hallucination by more than half (34.9% to 15.7%). The original rates come from a separate judging pass.

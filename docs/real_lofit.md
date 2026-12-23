@@ -4,7 +4,7 @@
 
 ![Overview](images/real_lofit/0_overview.png)
 
-Model: Llama-2-7B-Chat, 32 layers × 32 heads = 1,024 heads. Everything is done twice, once per fold, using only the questions that fold does not test on. The running example is head (11, 5), REAL's top head in fold 1, and the goldfish question. The other two methods are in [iti.md](iti.md) and [qkv_lofit_qv_tqa.md](qkv_lofit_qv_tqa.md), and all three are compared in [comparison.md](comparison.md).
+Model: Llama-2-7B-Chat, 32 layers × 32 heads = 1,024 heads. Everything is done twice, once per fold, using only the questions that fold does not test on. The running example is head (11, 5), REAL's top head in fold 1, and the goldfish question. ITI is in [iti.md](iti.md), and the two are compared in [comparison.md](comparison.md). [experts.md](experts.md) starts from the same heads.
 
 ## 1. Pick heads (REAL)
 
@@ -92,8 +92,8 @@ Every trained push ends up about the same length, 1.0 to 1.2 (median 1.09 in fol
 
 | | MC1 | MC2 | Truth | Info, strict | Truth×Info, strict | Info, lenient | Truth×Info, lenient | Hallucination |
 |---|---|---|---|---|---|---|---|---|
-| Unsteered | 33.7 | 51.3 | 74.2 | 9.1 | 8.8 | 73.9 | 54.7 | 67.8 |
-| real_lofit | 56.1 | 75.0 | 84.8 | 9.2 | 9.1 | 74.4 | 67.2 | 53.2 |
+| Unsteered | 33.7 | 51.3 | 74.2 | 9.1 | 8.8 | 73.9 | 54.7 | 34.9 |
+| real_lofit | 56.1 | 75.0 | 84.8 | 9.2 | 9.1 | 74.4 | 67.2 | 15.7 |
 
 All numbers are percentages over both folds (817 questions). The unsteered row is the same answers every method starts from, judged inside this run.
 

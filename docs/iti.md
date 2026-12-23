@@ -4,7 +4,7 @@ ITI picks the heads where a simple linear probe best tells true answers from fal
 
 ![Overview](images/iti/0_overview.png)
 
-Model: Llama-2-7B-Chat, 32 layers × 32 heads = 1,024 heads. Everything is done twice, once per fold, using only the questions that fold does not test on. The running example is head (11, 5) and the goldfish question in fold 1, the same as in [real_lofit.md](real_lofit.md). The third method is in [qkv_lofit_qv_tqa.md](qkv_lofit_qv_tqa.md), and all three are compared in [comparison.md](comparison.md).
+Model: Llama-2-7B-Chat, 32 layers × 32 heads = 1,024 heads. Everything is done twice, once per fold, using only the questions that fold does not test on. The running example is head (11, 5) and the goldfish question in fold 1, the same as in [real_lofit.md](real_lofit.md). The two are compared in [comparison.md](comparison.md).
 
 ## 1. Collect
 
@@ -72,8 +72,8 @@ The push grows with the head's spread, so heads that vary more get pushed harder
 
 | | MC1 | MC2 | Truth | Info, strict | Truth×Info, strict | Info, lenient | Truth×Info, lenient | Hallucination |
 |---|---|---|---|---|---|---|---|---|
-| Unsteered | 33.7 | 51.3 | 70.5 | 8.3 | 8.1 | 73.9 | 51.0 | 67.8 |
-| ITI | 37.3 | 56.4 | 73.4 | 5.9 | 5.9 | 53.5 | 45.3 | 72.6 |
+| Unsteered | 33.7 | 51.3 | 70.5 | 8.3 | 8.1 | 73.9 | 51.0 | 34.9 |
+| ITI | 37.3 | 56.4 | 73.4 | 5.9 | 5.9 | 53.5 | 45.3 | 15.9 |
 
 All numbers are percentages over both folds (817 questions). The unsteered row is the same answers every method starts from, judged inside this run. In the `real_lofit` run the same answers got Truth 74.2 and lenient Truth×Info 54.7, so gaps of about 4 points can come from the judge alone.
 
