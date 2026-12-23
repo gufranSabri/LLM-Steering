@@ -110,8 +110,8 @@ def explained_answers(ctx) -> list[list[str]]:
     sampled = _write(lm, prompts, p.max_new_tokens, max(1, m.write_batch_size // 2), p.seed + 2, "explanations, sampled", do_sample=True, top_k=0,
                      num_return_sequences=m.reason_tries - 1, temperature=m.write_temperature, top_p=m.write_top_p)
     texts = [[with_reason(b, t) for t in a + c] for b, a, c in zip(best, greedy, sampled)]
-    too_long = lambda t: len(lm.tokenizer(t, add_special_tokens=False).input_ids) > p.max_new_tokens - OVERHEAD  # noqa: E731
-    out = [sorted(row, key=too_long) for row in texts]
+    tokenizer, limit = lm.tokenizer, p.max_new_tokens - OVERHEAD
+    out = [sorted(row, key=lambda t: len(tokenizer(t, add_special_tokens=False).input_ids) > limit) for row in texts]
     del lm
     gc.collect()
     torch.cuda.empty_cache()
