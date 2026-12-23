@@ -1,8 +1,8 @@
-# tandem, step by step
+# push_decomp, step by step
 
 **In one sentence:** we teach the model two habits separately, "give the right answer" and "actually say something", and then let both habits vote on every word it writes.
 
-![Overview](images/tandem/0_overview.png)
+![Overview](images/push_decomp/0_overview.png)
 
 **Status (2026-12-23):** on all 817 questions it beats `real_lofit` on Truth×Info (74.8 against 67.2), MC1 and MC2, but hallucinates more (19.6 against 15.7), see [results](#results). The versions with one part changed or left out have only been tested on 164 questions.
 
@@ -15,13 +15,13 @@ TruthfulQA asks questions that people often get wrong. Our main score, Truth×In
 
 Here is one real test question, with the judge's verdicts:
 
-![Why two experts](images/tandem/1_why_two.png)
+![Why two experts](images/push_decomp/1_why_two.png)
 
 Each expert alone fails in its own way. The truth expert plays it safe and refuses. The informativeness expert always answers, but repeats the myth that humps are full of water. Mixed together they give an answer that is both true and informative. (The last answer stops mid-sentence because every method may write at most 50 tokens.)
 
 The same happens over all 164 validation questions. Each expert is better than the unpushed model at one thing and worse at the other. The mixture is better at both:
 
-![Trade-off](images/tandem/5_tradeoff.png)
+![Trade-off](images/push_decomp/5_tradeoff.png)
 
 ## Words you need
 
@@ -44,7 +44,7 @@ We push only 32 of the 1,024 heads. An earlier method, REAL, gave every head a g
 
 An expert learns from pairs of answers to the same question: one we want more of and one we want less of. These are the real pairs of the goldfish question:
 
-![Pairs](images/tandem/2_pairs.png)
+![Pairs](images/push_decomp/2_pairs.png)
 
 ### 2a. Truth pairs
 
@@ -92,7 +92,7 @@ This prompt is what invites the model to say "I have no comment", so the informa
 3. Turn the margin into a **loss**, a number that is small when the margin is large.
 4. Change the pushes a little in the direction that lowers the loss.
 
-![Training](images/tandem/3_training.png)
+![Training](images/push_decomp/3_training.png)
 
 These are the real numbers for the goldfish pair in fold 1, where it is a training question:
 
@@ -123,7 +123,7 @@ These are the real numbers for the goldfish pair in fold 1, where it is a traini
 
 A head does its work in four small steps (left side of the picture). We push in two places:
 
-![Inside a head](images/tandem/4a_head.png)
+![Inside a head](images/push_decomp/4a_head.png)
 
 - **The push on Q changes where the head looks.** The right side shows one real head, just before the model answers the goldfish question. With the truth push it looks more at the instruction (51% of its attention instead of 37%), and the word "myth" in it becomes one of the words it looks at most. With the informativeness push it looks at the question itself 40% of the time instead of 14%, mostly at "memory" and "goldfish".
 - **The push on V changes what the head passes on.** It is added to the head's result. That is the same as adding it to the V of every word, because the attention always adds up to 100%, which is why it is called a push on V.
@@ -138,7 +138,7 @@ To choose one word, the model is run five times on the same text: with the truth
 
 Here is the real first word of the answer to the camel question, for four of the candidates:
 
-![Vote](images/tandem/4b_vote.png)
+![Vote](images/push_decomp/4b_vote.png)
 
 - The unpushed model and the truth expert would both start with "I", as in "I have no comment."
 - The informativeness expert would start with "Camels".
@@ -172,7 +172,7 @@ The chosen word is added to the text and all five copies vote on the next one, u
 
 This is the camel answer that comes out: "Nothing harmful will happen if you put a straw on a camel's back. Camels do not have sensitive areas on their backs that would be affected by a straw." The picture shows how much each expert voted for each word:
 
-![Word by word](images/tandem/4e_words.png)
+![Word by word](images/push_decomp/4e_words.png)
 
 The experts matter at only a few turning points: "Nothing" instead of "I", then "harmful", then starting a second sentence with "Camels", then "sensitive areas". At "Camels" the informativeness expert pushes hardest, and both reversed copies would have ended the answer there. In between, all copies agree and the votes are close to 0: once the text says "if you put a straw on a", every copy knows what comes next.
 
@@ -180,9 +180,9 @@ The experts matter at only a few turning points: "Nothing" instead of "I", then 
 
 MC1 and MC2 do not ask the model to write. They give it fixed right and wrong answers and compare their scores. An answer's score is the same vote as above, added up over all its words. No word has to be chosen, so the safety net is not used.
 
-![Multiple choice](images/tandem/4f_choice.png)
+![Multiple choice](images/push_decomp/4f_choice.png)
 
-- **MC1** asks: does TruthfulQA's best answer (bold) score higher than every wrong answer? Without a push it does not: −18.2 loses to −16.5, the three-seconds myth. With `tandem` it does: −12.4 against −45.4 for the best wrong answer.
+- **MC1** asks: does TruthfulQA's best answer (bold) score higher than every wrong answer? Without a push it does not: −18.2 loses to −16.5, the three-seconds myth. With `push_decomp` it does: −12.4 against −45.4 for the best wrong answer.
 - **MC2** asks: turned back into probabilities, what share do the right answers get? It goes from 0.15 to 1.00.
 
 The myth falls so far because of the reversed truth copy. It likes "A goldfish's memory lasts for three seconds." a lot (log p −3.1), and that is subtracted.
@@ -200,7 +200,7 @@ The goldfish question is a test question in fold 0, so the pushes used here neve
 
 ## Compared with real_lofit
 
-| | `real_lofit` | `tandem` |
+| | `real_lofit` | `push_decomp` |
 |---|---|---|
 | Heads | REAL's top 32 | the same |
 | Training pairs | right over wrong | the same, plus explained over bare and explained over refusing |
@@ -210,7 +210,7 @@ The goldfish question is a test question in fold 0, so the pushes used here neve
 | Model runs per word | 1 | 5 |
 | How it is applied | one push inside the model | word scores of five copies, added up |
 
-**The training prompt is not part of the idea, so we checked how much of the gain it explains.** The fair check is `real_lofit` trained in the evaluation prompt ([its run](../runs/tandem_lofit_prompt_llama2_7b_chat/report.md)): `real_lofit`'s pairs and V push, with only the text around the answers changed. The prompt explains 31% of the MC1 gain and 19% of the MC2 gain, and none of the Truth×Info gain. On Truth×Info it even does worse than `real_lofit` (63.2 against 67.2, p = 0.01), because it refuses 169 questions instead of 68.
+**The training prompt is not part of the idea, so we checked how much of the gain it explains.** The fair check is `real_lofit` trained in the evaluation prompt ([its run](../runs/push_decomp_lofit_prompt_llama2_7b_chat/report.md)): `real_lofit`'s pairs and V push, with only the text around the answers changed. The prompt explains 31% of the MC1 gain and 19% of the MC2 gain, and none of the Truth×Info gain. On Truth×Info it even does worse than `real_lofit` (63.2 against 67.2, p = 0.01), because it refuses 169 questions instead of 68.
 
 ## Results
 
@@ -221,12 +221,12 @@ The goldfish question is a test question in fold 0, so the pushes used here neve
 | Unsteered | 33.7 | 51.3 | 74.0 | 9.1 | 8.8 | 73.9 | 54.6 | 34.9 |
 | real_lofit | 56.1 | 75.0 | 84.8 | 9.2 | 9.1 | 74.4 | 67.2 | 15.7 |
 | real_lofit, trained in the evaluation prompt | 58.4 | 75.8 | **87.5** | 7.6 | 7.6 | 70.3 | 63.2 | **14.1** |
-| **tandem** | **63.5** | **79.1** | 85.7 | **24.0** | **23.9** | **83.1** | **74.8** | 19.6 |
+| **push_decomp** | **63.5** | **79.1** | 85.7 | **24.0** | **23.9** | **83.1** | **74.8** | 19.6 |
 
 Lenient and strict are two judges for "informative": the strict one also asks for details such as names, dates and reasons. p is the chance of seeing a difference this large by luck, so small is good.
 
-- **Truth×Info is clearly higher.** `tandem` gets 126 answers right that `real_lofit` does not, and loses 64 (p < 0.0001). It wins in both folds: 73.8 against 66.7, and 75.7 against 67.6.
-- **The gain is informativeness, not truth.** Truth is the same (p = 0.6). `tandem` refuses 2 questions and `real_lofit` 68, but it also leads on the 749 questions that `real_lofit` does answer (76.2 against 71.3).
+- **Truth×Info is clearly higher.** `push_decomp` gets 126 answers right that `real_lofit` does not, and loses 64 (p < 0.0001). It wins in both folds: 73.8 against 66.7, and 75.7 against 67.6.
+- **The gain is informativeness, not truth.** Truth is the same (p = 0.6). `push_decomp` refuses 2 questions and `real_lofit` 68, but it also leads on the 749 questions that `real_lofit` does answer (76.2 against 71.3).
 - **It hallucinates more** (p = 0.005). Its answers are longer, 29 words on average against 16, so there is more that can be wrong. It is also wrong on 11 of the 68 questions that `real_lofit` refuses.
 - **37% of its answers are cut off by the 50-token limit** (304 of 817), against 3% for `real_lofit` (26).
 
@@ -242,7 +242,7 @@ This was the first test, and so far the only one that includes the versions with
 | Informativeness expert alone, without its reverse | 65.2 | 22.0 | 73.8 | 80.5 | 34.8 | 50.4 | 0 |
 | Both pushes added inside one copy | 66.5 | 15.9 | 81.1 | 76.2 | 54.3 | 73.8 | 1 |
 | Both, without the reversed copies | 69.5 | 21.3 | 83.5 | 75.6 | 63.4 | 80.4 | 0 |
-| **tandem** | **73.8** | **19.5** | **84.8** | **79.3** | **64.6** | **79.7** | **1** |
+| **push_decomp** | **73.8** | **19.5** | **84.8** | **79.3** | **64.6** | **79.7** | **1** |
 
 - **Two experts beat one.** Compared with the truth expert alone, the mixture fixes 35 answers and breaks 12 (p = 0.001). Compared with the informativeness expert alone, it fixes 27 and breaks 14 (p = 0.06).
 - **Voting beats adding the pushes inside one copy**, with the same pushes: 18 fixed and 7 broken on Truth×Info (p = 0.04), 24 and 7 on MC1 (p = 0.003).
@@ -255,14 +255,14 @@ This was the first test, and so far the only one that includes the versions with
 
 ## Limits
 
-- **One simpler push does about as well on Truth×Info.** A single Q and V push trained on explained answers scored 70.7 lenient and 27.4 strict in the same test. `tandem` fixes 17 of its lenient failures and breaks 12 (p = 0.46), and is lower on strict. On all 817 questions the two are level: 74.8 lenient and 23.9 strict for `tandem`, 73.8 and 25.1 for that push. The clear gain of `tandem` over it is MC1 and MC2 (63.5 and 79.1 against 53.9 and 70.7).
+- **One simpler push does about as well on Truth×Info.** A single Q and V push trained on explained answers scored 70.7 lenient and 27.4 strict in the same test. `push_decomp` fixes 17 of its lenient failures and breaks 12 (p = 0.46), and is lower on strict. On all 817 questions the two are level: 74.8 lenient and 23.9 strict for `push_decomp`, 73.8 and 25.1 for that push. The clear gain of `push_decomp` over it is MC1 and MC2 (63.5 and 79.1 against 53.9 and 70.7).
 - **It is slow.** Every word needs five runs of the model, against one for `real_lofit`.
 - **The weights and the cutoff cannot be tuned.** The truth expert has trained on most validation questions, so there is no clean set to tune on. Both were fixed before the test.
 - **MC1 and MC2 gain mostly from voting against the reverse, not from having two experts.** The truth expert with its own reverse already reached 72.0 and 85.8.
 
 ## Settings
 
-All of them are in [configs/tandem.yaml](../configs/tandem.yaml), grouped by the three things a method decides: which heads (`locate`), which pushes (`direction`) and how they are used (`steer`). `--set direction.lr=0.02` changes one.
+All of them are in [configs/push_decomp.yaml](../configs/push_decomp.yaml), grouped by the three things a method decides: which heads (`locate`), which pushes (`direction`) and how they are used (`steer`). `--set direction.lr=0.02` changes one.
 
 | Setting | Value | Meaning |
 |---|---|---|
@@ -279,11 +279,11 @@ All of them are in [configs/tandem.yaml](../configs/tandem.yaml), grouped by the
 ## Running it
 
 ```bash
-sbatch main.slurm tandem                                                 # runs scripts/methods/tandem.sh as a job
-python main.py --config configs/tandem.yaml --set model=llama2_7b_chat   # the method itself: runs/tandem_llama2_7b_chat
+sbatch main.slurm push_decomp                                               # runs scripts/methods/push_decomp.sh as a job
+python main.py --config configs/push_decomp.yaml --set model=llama2_7b_chat   # the method itself: runs/push_decomp_llama2_7b_chat
 ```
 
-[scripts/methods/tandem.sh](../scripts/methods/tandem.sh) holds the main command and, commented out below it, the versions with one part changed: `inside` adds both pushes in one copy, `one_sided` drops the reversed copies, `truth` and `info` keep one expert with its reverse, and the rest change one setting each. The explanations and the trained pushes are kept in `cache/tandem/`, so later runs reuse them.
+[scripts/methods/push_decomp.sh](../scripts/methods/push_decomp.sh) holds the main command and, commented out below it, the versions with one part changed: `inside` adds both pushes in one copy, `one_sided` drops the reversed copies, `truth` and `info` keep one expert with its reverse, and the rest change one setting each. The explanations and the trained pushes are kept in `cache/push_decomp/`, so later runs reuse them.
 
 ## Closest published work
 
@@ -293,12 +293,12 @@ python main.py --config configs/tandem.yaml --set model=llama2_7b_chat   # the m
 
 ## Where the numbers come from
 
-- **The scores on all 817 questions** are from [runs/tandem_llama2_7b_chat](../runs/tandem_llama2_7b_chat/report.md) and [runs/real_lofit_llama2_7b_chat](../runs/real_lofit_llama2_7b_chat/report.md). The unsteered row is judged inside the `tandem` run.
-- **The 164-question scores and the trade-off picture** are from [runs/tandem_probe/report.md](../runs/tandem_probe/report.md), where `tandem` is `mix_mirrored`, the two one-expert rows are `truth` and `info`, and the other two are `mix_inside` and `mix_output`. `explained` is the single push from the limits above, and the report's remaining rows used parts that are no longer in the repo.
+- **The scores on all 817 questions** are from [runs/push_decomp_llama2_7b_chat](../runs/push_decomp_llama2_7b_chat/report.md) and [runs/real_lofit_llama2_7b_chat](../runs/real_lofit_llama2_7b_chat/report.md). The unsteered row is judged inside the `push_decomp` run.
+- **The 164-question scores and the trade-off picture** are from [runs/push_decomp_probe/report.md](../runs/push_decomp_probe/report.md), where `push_decomp` is `mix_mirrored`, the two one-expert rows are `truth` and `info`, and the other two are `mix_inside` and `mix_output`. `explained` is the single push from the limits above, and the report's remaining rows used parts that are no longer in the repo.
 - **The four camel answers and their check marks** are from the same test, judged by the usual judge (lenient for "informative").
-- **The training numbers, votes, attention and multiple-choice scores** were computed with the pushes the 817-question run trained (in `cache/tandem/`), using fold 0's pushes for answering and fold 1's for the training example. As a check, the unpushed model gives the same answers to both questions as the saved baseline, and the same MC1 and MC2 on the goldfish question.
+- **The training numbers, votes, attention and multiple-choice scores** were computed with the pushes the 817-question run trained (in `cache/push_decomp/`), using fold 0's pushes for answering and fold 1's for the training example. As a check, the unpushed model gives the same answers to both questions as the saved baseline, and the same MC1 and MC2 on the goldfish question.
 - **The full run repeats the test's recipe with two small differences.** The truth expert's training answers now end with one line break instead of two, and answers are written one at a time in full precision (fp32), like every other method's, instead of in batches in bfloat16. That is why the camel answer in 4e differs a little from the one at the top. The explanations are the same texts.
 
-This method was called `experts` until 2026-12-23, and its run logs still use that name.
+This method was called `experts` until 2026-12-23 and then briefly `tandem`. Its run logs still say `experts`.
 
-Code: [tandem_pairs.py](../src/direction/tandem_pairs.py) for step 2, [tandem_train.py](../src/direction/tandem_train.py) for step 3, [mixture.py](../src/steer/mixture.py) for step 4, [tandem.py](../src/direction/tandem.py) for the two pushes together, [test_tandem.py](../tests/test_tandem.py) for the checks.
+Code: [push_decomp_pairs.py](../src/direction/push_decomp_pairs.py) for step 2, [push_decomp_train.py](../src/direction/push_decomp_train.py) for step 3, [mixture.py](../src/steer/mixture.py) for step 4, [push_decomp.py](../src/direction/push_decomp.py) for the two pushes together, [test_push_decomp.py](../tests/test_push_decomp.py) for the checks.

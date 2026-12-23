@@ -14,7 +14,7 @@ import yaml
 import src.direction.disco
 import src.direction.iti
 import src.direction.lofit
-import src.direction.tandem
+import src.direction.push_decomp
 import src.locate.disco
 import src.locate.iti
 import src.locate.real
@@ -31,10 +31,10 @@ EVALS = ("hallucination", "truth_info", "info_lenient")
 
 # What <stage>.method can be. Each module has a Settings dataclass and the stage's function.
 LOCATE = {"iti": src.locate.iti, "real": src.locate.real, "disco": src.locate.disco}
-DIRECTION = {"iti": src.direction.iti, "lofit": src.direction.lofit, "disco": src.direction.disco, "tandem": src.direction.tandem}
+DIRECTION = {"iti": src.direction.iti, "lofit": src.direction.lofit, "disco": src.direction.disco, "push_decomp": src.direction.push_decomp}
 STEER = {"new_tokens": src.steer.new_tokens, "every_token": src.steer.every_token, "mixture": src.steer.mixture}
 STAGES = {"locate": LOCATE, "direction": DIRECTION, "steer": STEER}
-TRAINED = ("lofit", "tandem")
+TRAINED = ("lofit", "push_decomp")
 
 
 @dataclass

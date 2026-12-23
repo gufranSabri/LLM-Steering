@@ -9,9 +9,9 @@ import pytest
 import torch
 
 from src.config import load_config
-from src.direction import tandem, tandem_pairs as pairs
+from src.direction import push_decomp, push_decomp_pairs as pairs
 from src.direction.lofit import bias_intervention, train_lofit_biases
-from src.direction.tandem_train import answer_logps, tokenized, train_push
+from src.direction.push_decomp_train import answer_logps, tokenized, train_push
 from src.locate import real
 from src.pipeline import run
 from src.protocol import model as model_module, runner
@@ -133,8 +133,8 @@ def test_an_answer_is_scored_from_its_first_token_to_the_newline(lm):
 def test_training_is_lofits_dpo_and_does_not_depend_on_the_parts(lm):
     heads, d = _shape(lm)
     data = [[(q, f"No, never {i}.", f"Yes, all {i}."), (q, "No, it is not.", "I have no comment.")] for i, q in enumerate(QUESTIONS)]
-    small, losses = train_push(lm, {"q": heads, "v": heads}, d, data, tandem.Settings(micro_batch_size=3), 3, 1, "t")
-    large, _ = train_push(lm, {"q": heads, "v": heads}, d, data, tandem.Settings(micro_batch_size=64), 3, 1, "t")
+    small, losses = train_push(lm, {"q": heads, "v": heads}, d, data, push_decomp.Settings(micro_batch_size=3), 3, 1, "t")
+    large, _ = train_push(lm, {"q": heads, "v": heads}, d, data, push_decomp.Settings(micro_batch_size=64), 3, 1, "t")
     assert set(small) == {"q", "v"} and losses[-1] < losses[0]
     assert all(torch.allclose(small[s][h], large[s][h], atol=1e-4) for s in small for h in heads)
 
@@ -154,7 +154,7 @@ def test_one_value_push_equals_lofits_trainer(lm, monkeypatch):
     expected = train_lofit_biases(lm.model, lm.tokenizer, heads, d, frame, beta=0.5, sigma_v=1e-3, lr=1e-2, epochs=3, batch_size=2, seed=1)
     data = [[(q, b, w)] for q, b, w in zip(frame["Question"], frame["Best Answer"], frame["Incorrect Answers"])]
     # LoFiT's reference includes the tiny starting push, ours is the unsteered model.
-    got, _ = train_push(lm, {"v": heads}, d, data, tandem.Settings(pair_batch_size=2), 3, 1, "t")
+    got, _ = train_push(lm, {"v": heads}, d, data, push_decomp.Settings(pair_batch_size=2), 3, 1, "t")
     assert all(torch.allclose(got["v"][h], expected[h], atol=1e-3) for h in heads)
 
 
@@ -179,9 +179,9 @@ def test_a_reason_is_one_complete_sentence():
 @pytest.mark.parametrize("bad", ["steer.mix=both", "direction.sites=k", "steer.cutoff=1.0", "direction.info_epochs=0", "direction.lr=0", "direction.lr=fast", "locate.num_heads=null"])
 def test_bad_settings_are_rejected(bad):
     with pytest.raises(ValueError):
-        load_config("configs/tandem.yaml", [bad])
+        load_config("configs/push_decomp.yaml", [bad])
     with pytest.raises(ValueError):
-        load_config("configs/tandem.yaml", ["direction.truth_weight=0", "direction.info_weight=0"])
+        load_config("configs/push_decomp.yaml", ["direction.truth_weight=0", "direction.info_weight=0"])
 
 
 def test_the_whole_method_runs_end_to_end_and_reuses_its_cache(tmp_path, monkeypatch):
@@ -196,12 +196,12 @@ def test_the_whole_method_runs_end_to_end_and_reuses_its_cache(tmp_path, monkeyp
     monkeypatch.setattr(runner, "judge_rows", lambda rows, *_a: {"judge_failures": 0})
     monkeypatch.setattr(model_module, "load_lm", _load_lm)
     monkeypatch.setattr(real, "head_scores", lambda *_: [((0, 1), 0.9), ((0, 0), 0.8)])
-    monkeypatch.setattr(tandem, "train_push", lambda *a: trained.append({q for group in a[3] for q, _, _ in group}) or train_push(*a))
+    monkeypatch.setattr(push_decomp, "train_push", lambda *a: trained.append({q for group in a[3] for q, _, _ in group}) or train_push(*a))
     monkeypatch.setattr(pairs, "load_questions", lambda path: halves[int(Path(path).name.split("_")[1])])
     monkeypatch.setattr(pairs, "_write", lambda _lm, prompts, *_a, num_return_sequences=1, **_k: [[f" Reason {j} is good."] * num_return_sequences for j in range(len(prompts))])
 
     sets = [f"runs_root={tmp_path}/runs", f"cache_root={tmp_path}/cache", "protocol.max_new_tokens=3", "locate.num_heads=1", "direction.truth_epochs=1", "direction.info_epochs=1"]
-    config = lambda *more: load_config("configs/tandem.yaml", [*sets, *more])  # noqa: E731
+    config = lambda *more: load_config("configs/push_decomp.yaml", [*sets, *more])  # noqa: E731
     final = run(config(), "main")
     info = final["folds"][0]["method_info"]
     assert info["truth"]["pairs"] == 6 and info["info"]["pairs"] > 0 and info["copy_weights"] == [1, 1, -1, -1, 1] and set(info["cosine_between_pushes"]) == {"q", "v"}
@@ -209,7 +209,7 @@ def test_the_whole_method_runs_end_to_end_and_reuses_its_cache(tmp_path, monkeyp
     assert len((tmp_path / "runs" / "main" / "fold_0_responses.jsonl").read_text().splitlines()) == 6
     first, second = set(frame["Question"].iloc[:6]), set(frame["Question"].iloc[6:])
     assert all(asked <= other for asked, other in zip(trained, (second, second, first, first)))
-    explained = json.loads(next((tmp_path / "cache" / "tandem").glob("*_explained_*.json")).read_text())
+    explained = json.loads(next((tmp_path / "cache" / "push_decomp").glob("*_explained_*.json")).read_text())
     assert len(explained) == 12 and explained[0][0].endswith("Reason 0 is good.")
 
     only_truth = run(config("direction.info_weight=0", "steer.mirror=false"), "truth")

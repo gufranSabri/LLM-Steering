@@ -1,4 +1,4 @@
-# Two trained pushes per head, one towards the truth and one towards saying more (docs/tandem.md).
+# Two trained pushes per head, one towards the truth and one towards saying more (docs/push_decomp.md).
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ import torch.nn.functional as F
 
 from src._vendor.logger import get_logger
 from src.common import Direction, Ranking, at_site, require
-from src.direction.tandem_pairs import digest, explained_answers, info_pairs, truth_pairs
-from src.direction.tandem_train import train_push
+from src.direction.push_decomp_pairs import digest, explained_answers, info_pairs, truth_pairs
+from src.direction.push_decomp_train import train_push
 from src.protocol.model import eval_determinism, temporary_lm
 
 log = get_logger(__name__)
@@ -19,7 +19,7 @@ TRAIN_VERSION = 1
 
 @dataclass
 class Settings:
-    method: str = "tandem"
+    method: str = "push_decomp"
     truth_weight: float = 1.0
     info_weight: float = 1.0
     sites: str = "qv"
@@ -53,7 +53,7 @@ def _trained(ctx, lm, fold, name: str, heads: dict[str, list], data: list, epoch
     # One head list when every site shares it, as the pushes already in the cache are named.
     named = by_site[0] if all(picked == by_site[0] for picked in by_site) else heads
     key = digest(TRAIN_VERSION, ctx.cfg.llm.name, named, data, s.sites, s.beta, s.sigma, s.lr, epochs, s.pair_batch_size, seed)
-    path = ctx.cache_root / "tandem" / f"{ctx.cfg.llm.alias}_{name}_{key}.pt"
+    path = ctx.cache_root / "push_decomp" / f"{ctx.cfg.llm.alias}_{name}_{key}.pt"
     log.info(f"fold {fold.index}: {name} push, {sum(map(len, data))} pairs from {len(data)} questions, e.g. {data[0]}")
     if not path.exists():
         pushes, losses = train_push(lm, heads, ctx.geom.head_dim, data, s, epochs, seed, f"fold {fold.index}: training the {name} push")

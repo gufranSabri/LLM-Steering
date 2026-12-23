@@ -10,7 +10,7 @@ from torch import nn
 
 from src._vendor.progress import progress
 from src.common import Head, Pushes
-from src.direction.tandem_pairs import Pair
+from src.direction.push_decomp_pairs import Pair
 from src.protocol.scoring import answer_prompt
 from src.steer.mixture import copies
 

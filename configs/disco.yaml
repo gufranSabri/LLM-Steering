@@ -4,7 +4,7 @@ locate:
   method: disco                # iti | real | disco
 
 direction:
-  method: disco                # iti | lofit | disco | tandem
+  method: disco                # iti | lofit | disco | push_decomp
   sites: qv                    # q | v | qv
 
 steer:

@@ -19,7 +19,7 @@ Pushes = dict[str, dict[Head, torch.Tensor]]
 @dataclass
 class Direction:
     heads: list[Head]
-    # Each push with its weight; only tandem has more than one.
+    # Each push with its weight; only push_decomp has more than one.
     parts: list[tuple[Pushes, float]]
     info: dict = field(default_factory=dict)
 

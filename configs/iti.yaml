@@ -6,7 +6,7 @@ locate:
   num_heads: 48
 
 direction:
-  method: iti                  # iti | lofit | disco | tandem
+  method: iti                  # iti | lofit | disco | push_decomp
   adaptive_strength: false     # true: scale each head's push by its locate score, as real_iti does
 
 steer:

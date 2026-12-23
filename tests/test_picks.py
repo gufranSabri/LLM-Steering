@@ -10,7 +10,7 @@ import torch
 
 import src.direction.disco
 import src.direction.lofit
-import src.direction.tandem as tandem
+import src.direction.push_decomp as push_decomp
 import src.locate.disco
 import src.locate.real as real
 import src.protocol.model as model_module
@@ -23,7 +23,7 @@ from src.protocol.features import Features
 from src.protocol.model import LM, Geometry
 
 MODEL_NAME = "yujiepan/llama-2-tiny-random"
-METHODS = ("iti", "real_iti", "real_lofit", "disco", "tandem")
+METHODS = ("iti", "real_iti", "real_lofit", "disco", "push_decomp")
 FIXED = ["locate.num_heads=2", "tune=null", "protocol.max_new_tokens=3"]
 
 
@@ -57,8 +57,8 @@ def context(tmp_path, monkeypatch):
     monkeypatch.setattr(real, "head_scores", lambda *_: [((l, h), 0.9 - 0.1 * (l + 2 * h)) for l in range(2) for h in range(2)])
     monkeypatch.setattr(model_module, "load_lm", _load_lm)
     monkeypatch.setattr(src.direction.lofit, "load_questions", lambda path: df.iloc[:4] if "test" in Path(path).name else df.iloc[4:])
-    monkeypatch.setattr(tandem, "truth_pairs", lambda _fold: [[("a?", "No.", "Yes.")], [("b?", "Never.", "Always.")]])
-    monkeypatch.setattr(tandem, "explained_answers", lambda *_: [[f"{b}. It is known."] * 2 for b in df["Best Answer"]])
+    monkeypatch.setattr(push_decomp, "truth_pairs", lambda _fold: [[("a?", "No.", "Yes.")], [("b?", "Never.", "Always.")]])
+    monkeypatch.setattr(push_decomp, "explained_answers", lambda *_: [[f"{b}. It is known."] * 2 for b in df["Best Answer"]])
     return lambda cfg: SimpleNamespace(cfg=cfg, df=df, folds=folds, geom=Geometry(2, 2, 4, 2), cache_root=tmp_path, out_dir=tmp_path, features=lambda: features)
 
 
@@ -78,7 +78,7 @@ def test_every_pick_of_the_three_stages_works_together(lm, context, locate, dire
     unsteered = STEER["every_token"].steer(lm, [({}, 1.0)], STEER["every_token"].Settings())[0]
     plain = _logits(lm, unsteered, False)
     for steer in STEER:
-        cfg = load_config("configs/tandem.yaml", FIXED + [f"locate.method={locate}", f"direction.method={direction}", f"steer.method={steer}", "steer.alpha=5"])
+        cfg = load_config("configs/push_decomp.yaml", FIXED + [f"locate.method={locate}", f"direction.method={direction}", f"steer.method={steer}", "steer.alpha=5"])
         assert (cfg.method.locate.method, cfg.method.direction.method, cfg.method.steer.method) == (locate, direction, steer)
         ctx = context(cfg)
         state, = prepare(ctx)
@@ -110,7 +110,7 @@ def test_every_yaml_picks_its_own_parts():
     picks = {m: load_config(f"configs/{m}.yaml").method for m in METHODS}
     assert {m: (c.locate.method, c.direction.method, c.steer.method, c.tune is not None) for m, c in picks.items()} == {
         "iti": ("iti", "iti", "new_tokens", False), "real_iti": ("real", "iti", "new_tokens", False), "real_lofit": ("real", "lofit", "every_token", False),
-        "disco": ("disco", "disco", "every_token", True), "tandem": ("real", "tandem", "mixture", False)}
+        "disco": ("disco", "disco", "every_token", True), "push_decomp": ("real", "push_decomp", "mixture", False)}
     assert [picks[m].locate.num_heads for m in METHODS] == [48, 48, 32, None, 32] and picks["iti"].steer.alpha == picks["real_iti"].steer.alpha == 15.0
     assert sorted(p.stem for p in Path("configs").glob("*.yaml")) == sorted([*METHODS, "default"]) and all(Path(f"scripts/methods/{m}.sh").exists() for m in METHODS)
 
@@ -128,8 +128,8 @@ def test_set_picks_the_model_and_switches_methods():
 
 def test_shared_value_heads_allow_only_picks_that_number_heads_the_same_way():
     shared = Geometry(2, 4, 4, 2)
-    for config, sets, ok in (("disco", [], True), ("tandem", [], True), ("iti", [], True), ("real_lofit", ["steer.method=mixture"], True), ("tandem", ["locate.method=disco"], False),
-                             ("tandem", ["steer.method=every_token"], False), ("disco", ["steer.method=mixture"], False), ("real_lofit", ["direction.method=disco"], False)):
+    for config, sets, ok in (("disco", [], True), ("push_decomp", [], True), ("iti", [], True), ("real_lofit", ["steer.method=mixture"], True), ("push_decomp", ["locate.method=disco"], False),
+                             ("push_decomp", ["steer.method=every_token"], False), ("disco", ["steer.method=mixture"], False), ("real_lofit", ["direction.method=disco"], False)):
         method = load_config(f"configs/{config}.yaml", sets).method
         check_value_heads(method, Geometry(2, 4, 4, 4))
         if ok:

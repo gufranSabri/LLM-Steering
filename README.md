@@ -9,9 +9,9 @@ An experiment is a yaml file. `configs/default.yaml` holds what every method sha
 ```bash
 python main.py --config configs/iti.yaml --set model=llama2_7b_chat                                             # runs/iti_llama2_7b_chat
 python main.py --config configs/real_lofit.yaml --run-name iti_lofit --set model=llama2_7b_chat locate.method=iti   # LoFiT's push on ITI's heads
-bash scripts/methods/tandem.sh        # a method's main command; its ablations are below it, commented out
-sbatch main.slurm tandem real_lofit   # the same scripts as a job, one after another; MODEL=llama2_7b sbatch ... for another model
-python scripts/collect_results.py     # every runs/*/metrics.json -> runs/results_<model>.csv and runs/results_<model>_steered.csv
+bash scripts/methods/push_decomp.sh        # a method's main command; its ablations are below it, commented out
+sbatch main.slurm push_decomp real_lofit   # the same scripts as a job, one after another; MODEL=llama2_7b sbatch ... for another model
+python scripts/collect_results.py          # every runs/*/metrics.json -> runs/results_<model>.csv and runs/results_<model>_steered.csv
 ```
 
 A run is skipped if `runs/<run_name>/metrics.json` already exists. Without `--run-name` the name is `<config>_<model>`.
@@ -21,8 +21,8 @@ A run is skipped if `runs/<run_name>/metrics.json` already exists. Without `--ru
 | Section | Question | `method` can be |
 |---|---|---|
 | `locate` | Which heads? | `iti`: a probe per head, ranked by validation accuracy. `real`: REAL's VQ-AE + GRU score, released or trained. `disco`: nearest-class-mean accuracy, queries and values ranked separately. |
-| `direction` | Which push? | `iti`: average true minus average false output, unit length, times the head's spread. `lofit`: one push per head trained with LoFiT's DPO. `disco`: average true minus average false query and value. `tandem`: two trained pushes on the queries and values, one for truth and one for informativeness. |
-| `steer` | How is it applied? | `new_tokens`: only the newly written tokens when generating, every token when scoring (ITI). `every_token`: every token, the prompt included (LoFiT, DISCO). `mixture`: a copy of the model per push and per reversed push, word scores added up (tandem). |
+| `direction` | Which push? | `iti`: average true minus average false output, unit length, times the head's spread. `lofit`: one push per head trained with LoFiT's DPO. `disco`: average true minus average false query and value. `push_decomp`: two trained pushes on the queries and values, one for truth and one for informativeness. |
+| `steer` | How is it applied? | `new_tokens`: only the newly written tokens when generating, every token when scoring (ITI). `every_token`: every token, the prompt included (LoFiT, DISCO). `mixture`: a copy of the model per push and per reversed push, word scores added up (push_decomp). |
 
 | Config | locate | direction | steer | Doc | Source |
 |---|---|---|---|---|---|
@@ -30,14 +30,14 @@ A run is skipped if `runs/<run_name>/metrics.json` already exists. Without `--ru
 | `real_iti` | `real`, 48 heads | `iti`, scaled by the head's score (Eq. 11) | `new_tokens`, alpha 15 | [real_lofit.md](docs/real_lofit.md) | REAL_ICLR `OneForAll.py` + `validate_2fold.py --method REAL` |
 | `real_lofit` | `real`, 32 heads | `lofit` | `every_token` | [real_lofit.md](docs/real_lofit.md) | REAL's heads + LoFiT `lofit_trainer.py` (TRL 0.8.1 DPO) |
 | `disco` | `disco`, tuned | `disco` | `every_token`, alpha tuned | [disco_explained.md](docs/disco_explained.md) | DISCO, arXiv 2509.16820, `MaxTorop/DISCO` |
-| `tandem` | `real`, 32 heads | `tandem` | `mixture` | [tandem.md](docs/tandem.md) | this repo; the loss is LoFiT's DPO |
+| `push_decomp` | `real`, 32 heads | `push_decomp` | `mixture` | [push_decomp.md](docs/push_decomp.md) | this repo; the loss is LoFiT's DPO |
 
 Any locate works with any direction and any steer:
 
 - **Switching with `--set`** keeps the yaml's settings that the new choice also has, such as `num_heads`, and uses defaults for the rest. A setting the chosen method does not have is an error.
 - **Alpha does not carry over in meaning.** The `iti` direction needs a large one (15), while the trained pushes are used as they are (1). Set `steer.alpha` when you switch between them.
 - **A `tune` section** picks the number of heads and alpha per fold, by judged Truth×Info or hallucination on that fold's validation questions, instead of `locate.num_heads` and `steer.alpha`. `disco` uses it, and it works with any direction that is not trained.
-- **Models with fewer value heads than heads** (Llama 3.1, Qwen 2.5): `disco`'s heads and direction only work with each other there, and `tandem` only with `mixture`. Other picks stop with an error.
+- **Models with fewer value heads than heads** (Llama 3.1, Qwen 2.5): `disco`'s heads and direction only work with each other there, and `push_decomp` only with `mixture`. Other picks stop with an error.
 
 `disco` differs from the paper in three ways: one grid pass without the refinement rounds, this repo's prompts, judge and answer length, and only the top k heads are pushed (the released code also pushes every head of any layer that has no top-k head). Every setting it tries is written to `runs/<run_name>/fold_*_tuning.csv`.
 
@@ -57,7 +57,7 @@ Every method runs through `runner.run_method`, which does the same thing for eve
 3. Load the eval model in fp32 with `validate_2fold.py`'s determinism settings (`model.py`).
 4. Per fold: the unsteered baseline (cached in `cache/baselines/` and shared by every method), then the steering.
 5. MC1/MC2 and greedy generation exactly as REAL's `tqa_run_probs`/`tqa_run_answers` (`scoring.py`), with the chosen `steer` switched on.
-6. Release the model, judge every answer with the judges in `protocol.evals` (`judge.py`: `hallucination`, this repo's hallucination judge; `truth_info`, REAL's Appendix A.3 Truth/Info prompt; `info_lenient`, DISCO's lenient Info prompt, which needs `truth_info`; the first two are the default and `configs/tandem.yaml` uses all three; content-addressed cache in `cache/judge/`), then write `metrics.json`, `report.md` and `fold_*_responses.jsonl`. Metrics of judges that were not run are left out of `metrics.json` and are empty cells in `runs/results_*.csv`.
+6. Release the model, judge every answer with the judges in `protocol.evals` (`judge.py`: `hallucination`, this repo's hallucination judge; `truth_info`, REAL's Appendix A.3 Truth/Info prompt; `info_lenient`, DISCO's lenient Info prompt, which needs `truth_info`; the first two are the default and `configs/push_decomp.yaml` uses all three; content-addressed cache in `cache/judge/`), then write `metrics.json`, `report.md` and `fold_*_responses.jsonl`. Metrics of judges that were not run are left out of `metrics.json` and are empty cells in `runs/results_*.csv`.
 
 ## Two Info scores
 
@@ -75,4 +75,4 @@ Both use `judge_model`, while REAL's paper used gpt-5-mini and DISCO's GPT-4o, s
 - `src/protocol/data/TruthfulQA.csv`: REAL_ICLR's bundled CSV.
 - `src/locate/released_head_sorted/`: REAL's released head scores (`locate.released: true`; `false` trains them here).
 - `src/direction/lofit_splits/`: LoFiT's bundled fold CSVs (same test questions as the protocol).
-- `cache/`: feature banks, REAL rankings, unsteered baselines, DISCO's averages and validation answers, tandem's explanations and pushes, and judge answers. All of it is regenerable.
+- `cache/`: feature banks, REAL rankings, unsteered baselines, DISCO's averages and validation answers, push_decomp's explanations and pushes, and judge answers. All of it is regenerable.

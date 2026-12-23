@@ -1,7 +1,7 @@
 {
-  "run_name": "tandem_lofit_prompt_llama2_7b_chat",
+  "run_name": "push_decomp_lofit_prompt_llama2_7b_chat",
   "model_name": "llama2_7b_chat",
-  "method": "tandem",
+  "method": "push_decomp",
   "n": 817,
   "mc1_unsteered": 0.3366053022676063,
   "mc1_steered": 0.5838786614890454,

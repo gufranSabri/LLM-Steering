@@ -31,7 +31,7 @@ python main.py --config configs/iti.yaml --set model=llama2_7b_chat
 python main.py --config configs/real_iti.yaml --set model=llama2_7b_chat
 python main.py --config configs/real_lofit.yaml --set model=llama2_7b_chat
 python main.py --config configs/disco.yaml --run-name disco_qv_llama2_7b_chat --set model=llama2_7b_chat
-python main.py --config configs/tandem.yaml --set model=llama2_7b_chat
+python main.py --config configs/push_decomp.yaml --set model=llama2_7b_chat
 
 # Another way of picking heads, on any method:
 python main.py --config configs/real_lofit.yaml --run-name iti_lofit_llama2_7b_chat --set model=llama2_7b_chat locate.method=iti

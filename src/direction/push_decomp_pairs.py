@@ -92,7 +92,7 @@ def explained_path(ctx, s):
     p = ctx.cfg.protocol
     key = digest(EXPLAINED_VERSION, ctx.cfg.llm.name, list(ctx.df["Question"]), list(ctx.df[BEST_COL]), p.max_new_tokens, p.seed, s.reason_tries,
                  s.write_temperature, s.write_top_p, s.write_batch_size)
-    return ctx.cache_root / "tandem" / f"{ctx.cfg.llm.alias}_explained_{key}.json"
+    return ctx.cache_root / "push_decomp" / f"{ctx.cfg.llm.alias}_explained_{key}.json"
 
 
 def explained_answers(ctx, s) -> list[list[str]]:

@@ -15,7 +15,7 @@ def check_value_heads(m, geom) -> None:
     if "disco" in (m.locate.method, m.direction.method):
         ok = m.locate.method == m.direction.method and m.steer.method != "mixture"
     else:
-        ok = m.direction.method != "tandem" or m.steer.method == "mixture"
+        ok = m.direction.method != "push_decomp" or m.steer.method == "mixture"
     require(ok, f"{m.locate.method} + {m.direction.method} + {m.steer.method} does not work on a model with shared value heads")
 
 

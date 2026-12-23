@@ -1,4 +1,4 @@
-# Tandem (ours, docs/tandem.md): REAL's heads, a truth push and an informativeness push, mixed at the word probabilities.
+# push_decomp (ours, docs/push_decomp.md): REAL's heads, a truth push and an informativeness push, mixed at the word probabilities.
 
 protocol:
   evals: [hallucination, truth_info, info_lenient]
@@ -9,7 +9,7 @@ locate:
   released: true               # false: train the head scores, with the settings listed in real_iti.yaml
 
 direction:
-  method: tandem               # iti | lofit | disco | tandem
+  method: push_decomp          # iti | lofit | disco | push_decomp
   truth_weight: 1.0            # 0 leaves the push out
   info_weight: 1.0
   sites: qv                    # q | v | qv

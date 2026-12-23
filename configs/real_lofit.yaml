@@ -7,7 +7,7 @@ locate:
   released: true               # false: train the head scores, with the settings listed in real_iti.yaml
 
 direction:
-  method: lofit                # iti | lofit | disco | tandem
+  method: lofit                # iti | lofit | disco | push_decomp
   beta: 0.5
   sigma: 0.001                 # size of the random starting push
   lr: 0.01

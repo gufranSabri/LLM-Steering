@@ -4,7 +4,7 @@
 
 ![Overview](images/real_lofit/0_overview.png)
 
-Model: Llama-2-7B-Chat, 32 layers × 32 heads = 1,024 heads. Everything is done twice, once per fold, using only the questions that fold does not test on. The running example is head (11, 5), REAL's top head in fold 1, and the goldfish question. ITI is in [iti.md](iti.md), and the two are compared in [comparison.md](comparison.md). [tandem.md](tandem.md) starts from the same heads.
+Model: Llama-2-7B-Chat, 32 layers × 32 heads = 1,024 heads. Everything is done twice, once per fold, using only the questions that fold does not test on. The running example is head (11, 5), REAL's top head in fold 1, and the goldfish question. ITI is in [iti.md](iti.md), and the two are compared in [comparison.md](comparison.md). [push_decomp.md](push_decomp.md) starts from the same heads.
 
 ## 1. Pick heads (REAL)
 

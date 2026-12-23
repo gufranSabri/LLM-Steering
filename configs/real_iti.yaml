@@ -17,7 +17,7 @@ locate:
   num_workers: 8               # layers trained at once; does not change the scores
 
 direction:
-  method: iti                  # iti | lofit | disco | tandem
+  method: iti                  # iti | lofit | disco | push_decomp
   adaptive_strength: true      # scale each head's push by its locate score (REAL Eq. 11); false: Eq. 2
 
 steer:

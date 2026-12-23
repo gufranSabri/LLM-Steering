@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs scripts/methods/<method>.sh for every method named, one after another:
-#   sbatch main.slurm tandem
+#   sbatch main.slurm push_decomp
 #   MODEL=llama2_7b sbatch main.slurm iti real_lofit
 #SBATCH --job-name=steer
 #SBATCH --output=slurm/%x.%j.out
@@ -19,7 +19,7 @@ set -uo pipefail
 
 METHODS=("$@")
 if [ ${#METHODS[@]} -eq 0 ]; then
-  echo "usage: sbatch main.slurm <method> ...   (iti real_iti real_lofit disco tandem)" >&2
+  echo "usage: sbatch main.slurm <method> ...   (iti real_iti real_lofit disco push_decomp)" >&2
   exit 1
 fi
 for METHOD in "${METHODS[@]}"; do
