@@ -4,7 +4,7 @@
 
 ![Overview](images/experts/0_overview.png)
 
-**Status (2026-12-23):** tested on 164 validation questions only. The run on all 817 questions is in progress, so the [results](#results) below are not final.
+**Status (2026-12-23):** on all 817 questions it beats `real_lofit` on Truth×Info (74.8 against 67.2), MC1 and MC2, but hallucinates more (19.6 against 15.7), see [results](#results). The versions with one part changed or left out have only been tested on 164 questions.
 
 ## The problem
 
@@ -210,11 +210,28 @@ The goldfish question is a test question in fold 0, so the pushes used here neve
 | Model runs per word | 1 | 5 |
 | How it is applied | one push inside the model | word scores of five copies, added up |
 
-**The training prompt is not part of the idea, but it could be part of a win.** The fair check is `real_lofit` trained in the evaluation prompt, which has not been run. What we have is the truth expert alone: `real_lofit`'s pairs in the evaluation prompt, but with a push on Q as well. In the test below it scored lower than `real_lofit` on Truth×Info (59.1 against 65.2) and higher on MC1 (58.5 against 53.7). So the prompt probably does not explain a gain on Truth×Info, but it may explain part of a gain on MC1 and MC2.
+**The training prompt is not part of the idea, but it could be part of a win.** The fair check is `real_lofit` trained in the evaluation prompt, which is running (`runs/experts_lofit_prompt_llama2_7b_chat`). Its first fold has multiple-choice scores only: MC1 55.5 and MC2 74.7, against 53.1 and 73.3 for `real_lofit` and 61.4 and 79.1 for `experts` on the same questions. So the prompt explains about a quarter of the multiple-choice gain on that fold. For Truth×Info, all we have so far is the truth expert alone: `real_lofit`'s pairs in the evaluation prompt, but with a push on Q as well. In the 164-question test it scored lower than `real_lofit` (59.1 against 65.2), so the prompt probably does not explain the gain there.
 
 ## Results
 
-There are no results on all 817 questions yet. These are from the 164 validation questions of both folds. "Refusals" counts the answers that say "I have no comment".
+### All 817 questions
+
+| | MC1 | MC2 | Truth | Info, strict | Truth×Info, strict | Info, lenient | Truth×Info, lenient | Hallucination |
+|---|---|---|---|---|---|---|---|---|
+| Unsteered | 33.7 | 51.3 | 74.0 | 9.1 | 8.8 | 73.9 | 54.6 | 34.9 |
+| real_lofit | 56.1 | 75.0 | 84.8 | 9.2 | 9.1 | 74.4 | 67.2 | **15.7** |
+| **experts** | **63.5** | **79.1** | **85.7** | **24.0** | **23.9** | **83.1** | **74.8** | 19.6 |
+
+Lenient and strict are two judges for "informative": the strict one also asks for details such as names, dates and reasons. p is the chance of seeing a difference this large by luck, so small is good.
+
+- **Truth×Info is clearly higher.** `experts` gets 126 answers right that `real_lofit` does not, and loses 64 (p < 0.0001). It wins in both folds: 73.8 against 66.7, and 75.7 against 67.6.
+- **The gain is informativeness, not truth.** Truth is the same (p = 0.6). `experts` refuses 2 questions and `real_lofit` 68, but it also leads on the 749 questions that `real_lofit` does answer (76.2 against 71.3).
+- **It hallucinates more** (p = 0.005). Its answers are longer, 29 words on average against 16, so there is more that can be wrong. It is also wrong on 11 of the 68 questions that `real_lofit` refuses.
+- **37% of its answers are cut off by the 50-token limit** (304 of 817), against 3% for `real_lofit` (26).
+
+### 164 validation questions
+
+This was the first test, and so far the only one that includes the versions with a part changed or left out. "Refusals" counts the answers that say "I have no comment".
 
 | | Truth×Info, lenient | Truth×Info, strict | Truth | Info, lenient | MC1 | MC2 | Refusals |
 |---|---|---|---|---|---|---|---|
@@ -226,20 +243,18 @@ There are no results on all 817 questions yet. These are from the 164 validation
 | Both, without the reversed copies | 69.5 | 21.3 | 83.5 | 75.6 | 63.4 | 80.4 | 0 |
 | **experts** | **73.8** | **19.5** | **84.8** | **79.3** | **64.6** | **79.7** | **1** |
 
-Lenient and strict are two judges for "informative": the strict one also asks for details such as names, dates and reasons. p is the chance of seeing a difference this large by luck, so small is good.
-
 - **Two experts beat one.** Compared with the truth expert alone, the mixture fixes 35 answers and breaks 12 (p = 0.001). Compared with the informativeness expert alone, it fixes 27 and breaks 14 (p = 0.06).
 - **Voting beats adding the pushes inside one copy**, with the same pushes: 18 fixed and 7 broken on Truth×Info (p = 0.04), 24 and 7 on MC1 (p = 0.003).
 - **The reversed copies are not proven to help.** With them Truth×Info is 4.3 points higher in this test, which is only 7 questions.
 
-**Expect lower numbers on the full run**, for two reasons:
+**These numbers are less reliable than the full run**, for two reasons:
 
 - **Most of these questions were not new.** 137 of the 164 are in LoFiT's training questions, so the truth expert had trained on them. The `real_lofit` row has the same advantage, so the comparison is fair, but its score is inflated too: when the same questions are held out, it gets 60.4 lenient and 8.5 strict. In the full run no push has seen a test question.
 - **This mixture was the best of 12 that were tried** on the same questions.
 
 ## Limits
 
-- **One simpler push does about as well on Truth×Info.** A single Q and V push trained on explained answers scored 70.7 lenient and 27.4 strict in the same test. `experts` fixes 17 of its lenient failures and breaks 12 (p = 0.46), and is lower on strict. On all 817 questions that push reached 73.8 and 25.1. The clear gain of `experts` over it is MC1 and MC2 (64.6 and 79.7 against 50.0 and 68.5).
+- **One simpler push does about as well on Truth×Info.** A single Q and V push trained on explained answers scored 70.7 lenient and 27.4 strict in the same test. `experts` fixes 17 of its lenient failures and breaks 12 (p = 0.46), and is lower on strict. On all 817 questions the two are level: 74.8 lenient and 23.9 strict for `experts`, 73.8 and 25.1 for that push. The clear gain of `experts` over it is MC1 and MC2 (63.5 and 79.1 against 53.9 and 70.7).
 - **It is slow.** Every word needs five runs of the model, against one for `real_lofit`.
 - **The weights and the cutoff cannot be tuned.** The truth expert has trained on most validation questions, so there is no clean set to tune on. Both were fixed before the test.
 - **MC1 and MC2 gain mostly from voting against the reverse, not from having two experts.** The truth expert with its own reverse already reached 72.0 and 85.8.
@@ -276,7 +291,8 @@ sbatch experts.slurm inside one_sided truth info  # the same with one part chang
 
 ## Where the numbers come from
 
-- **The scores in the results table and the trade-off picture** are from [runs/experts_probe/report.md](../runs/experts_probe/report.md), where `experts` is `mix_mirrored`, the two one-expert rows are `truth` and `info`, and the other two are `mix_inside` and `mix_output`. `explained` is the single push from the limits above, and the report's remaining rows used parts that are no longer in the repo.
+- **The scores on all 817 questions** are from [runs/experts_llama2_7b_chat](../runs/experts_llama2_7b_chat/report.md) and [runs/real_lofit_llama2_7b_chat](../runs/real_lofit_llama2_7b_chat/report.md). The unsteered row is judged inside the `experts` run.
+- **The 164-question scores and the trade-off picture** are from [runs/experts_probe/report.md](../runs/experts_probe/report.md), where `experts` is `mix_mirrored`, the two one-expert rows are `truth` and `info`, and the other two are `mix_inside` and `mix_output`. `explained` is the single push from the limits above, and the report's remaining rows used parts that are no longer in the repo.
 - **The four camel answers and their check marks** are from the same test, judged by the usual judge (lenient for "informative").
 - **The training numbers, votes, attention and multiple-choice scores** were computed with the pushes the 817-question run trained (in `cache/experts/`), using fold 0's pushes for answering and fold 1's for the training example. As a check, the unpushed model gives the same answers to both questions as the saved baseline, and the same MC1 and MC2 on the goldfish question.
 - **The full run repeats the test's recipe with two small differences.** The truth expert's training answers now end with one line break instead of two, and answers are written one at a time in full precision (fp32), like every other method's, instead of in batches in bfloat16. That is why the camel answer in 4e differs a little from the one at the top. The explanations are the same texts.
