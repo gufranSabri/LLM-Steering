@@ -1,6 +1,22 @@
 # Learning when and where to push
 
-Status (2026-12-23): `sbatch phased.slurm` is running. Fold 0 of main: MC 53.8 / 75.0, against 53.1 / 73.3 for real_lofit on that fold.
+Status (2026-12-23): main, answer and phases are done and none beats real_lofit on Truth×Info. masks is still running.
+
+## Results
+
+All 817 questions. Fixed / broken counts questions against real_lofit on lenient Truth×Info.
+
+| run | TxI, lenient | TxI, strict | Truth | Info, lenient | Info, strict | MC1 | MC2 | refusals | fixed / broken |
+|---|---|---|---|---|---|---|---|---|---|
+| real_lofit | 67.2 | 9.1 | 84.8 | 74.4 | 9.2 | 56.1 | 75.0 | 68 | |
+| main | 65.4 | 6.1 | 80.9 | 73.7 | 6.2 | 55.9 | 75.3 | 49 | 78 / 93 |
+| phases | 63.9 | 8.4 | 84.2 | 72.1 | 8.6 | 55.7 | 74.2 | 110 | 37 / 64 |
+| answer | 61.7 | 5.3 | 78.3 | 72.3 | 5.3 | 53.7 | 74.2 | 71 | 81 / 126 |
+
+- **Two pushes instead of one do not help.** phases differs from real_lofit only in the split. It refuses 46 questions that real_lofit answers and answers 4 that real_lofit refuses. When it does answer, Info is the same (79.5 against 79.2 lenient, 9.9 against 10.0 strict), so its whole Info loss is refusals.
+- **The learned mask gives emptier and less true answers.** On the 728 questions that main and real_lofit both answer, main has Truth 79.8 against 83.5, lenient Info 76.6 against 79.4 and strict Info 6.7 against 10.2, with 15.4 words against 17.1.
+- **The mask is unstable.** The folds share 4 opening heads (of 34 and 39) and no heads for the rest, while REAL's lists share 20 of 32. main's TxI is 70.4 in fold 0 and 60.3 in fold 1; real_lofit's is 66.7 and 67.6.
+- **The refusal pairs did not reduce refusals:** 71 with them, 49 without. A likely cause is the prompt. Training uses LoFiT's bare "Q: … A:", while the evaluation prompt tells the model to reply "I have no comment" unless it is certain and shows an example of it.
 
 ## The idea
 
