@@ -15,11 +15,3 @@ def seed_everything(seed: int) -> None:
     os.environ["PYTHONHASHSEED"] = str(seed)
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
-
-
-def pick_device(cuda_idx: int = 0) -> torch.device:
-    if torch.cuda.is_available():
-        return torch.device(f"cuda:{cuda_idx}")
-    if torch.backends.mps.is_available():
-        return torch.device("mps")
-    return torch.device("cpu")

@@ -81,4 +81,4 @@ All numbers are percentages over both folds (817 questions). The unsteered row i
 
 Steps 1 to 4 are computed from saved Llama-2-7B-Chat activations. ITI's run saved only its head list, so the probes were refitted with the same code and settings: the refit gives the same 48 heads in fold 0 and 45 of 48 in fold 1, where the other three are among the nine tied at the cutoff. The outlined heads in step 4 are the ones the run used. In step 5, "after" is the saved activations plus the push, not a measurement from a steered run. Results are from `runs/iti_llama2_7b_chat`.
 
-Code: [features.py](../src/protocol/features.py) for step 1, [iti/locate.py](../src/iti/locate.py) for steps 2 to 4, [iti/direction.py](../src/iti/direction.py) for step 5, [intervene.py](../src/protocol/intervene.py) for step 6.
+Code: [features.py](../src/protocol/features.py) for step 1, [locate/iti.py](../src/locate/iti.py) for steps 2 to 4, [direction/iti.py](../src/direction/iti.py) for step 5, [new_tokens.py](../src/steer/new_tokens.py) for step 6. Settings: [configs/iti.yaml](../configs/iti.yaml).

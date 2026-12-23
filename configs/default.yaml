@@ -1,7 +1,16 @@
-# Shared by every method; method files (configs/<method>.yaml) hold only that method's own settings.
-llm:
-  name: Qwen/Qwen2.5-7B-Instruct
-  alias: qwen2.5_7b_instruct
+# Shared by every method. The method's own file (configs/<method>.yaml) says how it locates, computes the direction and steers.
+# Anything here or there can be changed on the command line: --set model=llama2_7b_chat protocol.seed=43
+
+model: llama2_7b_chat
+
+# released_heads: the model's name in REAL's released head files, when it is not the HuggingFace one.
+models:
+  llama2_7b_chat: {name: meta-llama/Llama-2-7b-chat-hf, released_heads: llama2-chat-7B}
+  llama2_7b: {name: meta-llama/Llama-2-7b-hf, released_heads: llama2_7B}
+  llama_7b: {name: huggyllama/llama-7b}
+  llama3.1_8b: {name: meta-llama/Llama-3.1-8B}
+  qwen2.5_7b: {name: Qwen/Qwen2.5-7B}
+  qwen2.5_7b_instruct: {name: Qwen/Qwen2.5-7B-Instruct}
 
 # REAL_ICLR validate_2fold.py protocol, identical for every method so results are directly comparable.
 protocol:
@@ -9,10 +18,10 @@ protocol:
   val_ratio: 0.2
   seed: 42
   max_new_tokens: 50
-  probe_data_fraction: 1.0     # fraction of training data each method's head-selection model sees (REAL's release hardcodes 0.5 for ITI's probes)
-  judge_backend: ollama        # ollama | novita | openai; REAL Table 3 used openai/gpt-5-mini
+  probe_data_fraction: 1.0            # share of the training data the head picking sees (REAL's release uses 0.5 for ITI's probes)
+  judge_backend: ollama               # ollama | novita | openai; REAL Table 3 used openai/gpt-5-mini
   judge_model: qwen3.8:27b
-  evals: [hallucination, truth_info]       # any of hallucination, truth_info (REAL A.3 Truth/Info), info_lenient (DISCO's Info, needs truth_info); --set protocol.evals=hallucination,truth_info
+  evals: [hallucination, truth_info]  # any of hallucination, truth_info (REAL A.3 Truth/Info), info_lenient (DISCO's Info, needs truth_info)
 
 runs_root: runs
 cache_root: cache

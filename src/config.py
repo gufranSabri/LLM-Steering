@@ -1,4 +1,4 @@
-# Config loading: configs/default.yaml <- configs/<method>.yaml <- --model-config <- --set overrides, into dataclasses.
+# configs/default.yaml <- the method's yaml <- --set, into dataclasses.
 
 from __future__ import annotations
 
@@ -11,16 +11,37 @@ from typing import Any
 
 import yaml
 
+import src.direction.disco
+import src.direction.iti
+import src.direction.lofit
+import src.direction.tandem
+import src.locate.disco
+import src.locate.iti
+import src.locate.real
+import src.steer.every_token
+import src.steer.mixture
+import src.steer.new_tokens
+import src.tune
+from src.common import require
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CONFIG = REPO_ROOT / "configs" / "default.yaml"
 JUDGE_BACKENDS = ("ollama", "novita", "openai")
 EVALS = ("hallucination", "truth_info", "info_lenient")
 
+# What <stage>.method can be. Each module has a Settings dataclass and the stage's function.
+LOCATE = {"iti": src.locate.iti, "real": src.locate.real, "disco": src.locate.disco}
+DIRECTION = {"iti": src.direction.iti, "lofit": src.direction.lofit, "disco": src.direction.disco, "tandem": src.direction.tandem}
+STEER = {"new_tokens": src.steer.new_tokens, "every_token": src.steer.every_token, "mixture": src.steer.mixture}
+STAGES = {"locate": LOCATE, "direction": DIRECTION, "steer": STEER}
+TRAINED = ("lofit", "tandem")
+
 
 @dataclass
 class LLMConfig:
-    name: str = "Qwen/Qwen2.5-7B-Instruct"
-    alias: str = "qwen2.5_7b_instruct"
+    alias: str
+    name: str
+    released_heads: str = ""
 
 
 @dataclass
@@ -35,28 +56,40 @@ class ProtocolConfig:
     evals: list[str] = field(default_factory=lambda: ["hallucination"])
 
     def validate(self) -> None:
-        unknown = set(self.evals) - set(EVALS)
-        if unknown or not self.evals:
-            raise ValueError(f"protocol.evals must be a non-empty subset of {EVALS}, got {self.evals!r}")
-        if "info_lenient" in self.evals and "truth_info" not in self.evals:
-            raise ValueError("protocol.evals: info_lenient needs truth_info (its Truth x Info uses the A.3 Truth labels)")
-        if self.num_fold < 2:
-            raise ValueError("protocol.num_fold must be >= 2")
-        if not 0.0 < self.val_ratio < 1.0:
-            raise ValueError("protocol.val_ratio must be in (0, 1)")
-        if self.max_new_tokens < 1:
-            raise ValueError("protocol.max_new_tokens must be >= 1")
-        if not 0.0 < self.probe_data_fraction <= 1.0:
-            raise ValueError("protocol.probe_data_fraction must be in (0, 1]")
-        if self.judge_backend not in JUDGE_BACKENDS:
-            raise ValueError(f"protocol.judge_backend must be one of {JUDGE_BACKENDS}, got {self.judge_backend!r}")
+        require(bool(self.evals) and set(self.evals) <= set(EVALS), f"protocol.evals must be a non-empty subset of {EVALS}, got {self.evals!r}")
+        require("info_lenient" not in self.evals or "truth_info" in self.evals,
+                "protocol.evals: info_lenient needs truth_info (its Truth x Info uses the A.3 Truth labels)")
+        require(self.num_fold >= 2, "protocol.num_fold must be >= 2")
+        require(0.0 < self.val_ratio < 1.0, "protocol.val_ratio must be in (0, 1)")
+        require(self.max_new_tokens >= 1, "protocol.max_new_tokens must be >= 1")
+        require(0.0 < self.probe_data_fraction <= 1.0, "protocol.probe_data_fraction must be in (0, 1]")
+        require(self.judge_backend in JUDGE_BACKENDS, f"protocol.judge_backend must be one of {JUDGE_BACKENDS}, got {self.judge_backend!r}")
+
+
+@dataclass
+class MethodConfig:
+    locate: Any
+    direction: Any
+    steer: Any
+    tune: src.tune.Settings | None = None
+
+    def validate(self) -> None:
+        for part in (self.locate, self.direction, self.steer, self.tune):
+            if part is not None:
+                part.validate()
+        k = self.locate.num_heads
+        if self.tune is None:
+            require(k is not None and k >= 1, "locate.num_heads must be >= 1 (only a tune section picks it for you)")
+        else:
+            require(k is None and self.steer.alpha == 1.0, "tune picks the number of heads and alpha: leave locate.num_heads and steer.alpha out")
+            require(self.direction.method not in TRAINED, f"tune tries many head counts, so it cannot use a trained direction ({', '.join(TRAINED)})")
 
 
 @dataclass
 class Config:
     method_name: str
-    method: Any
-    llm: LLMConfig = field(default_factory=LLMConfig)
+    method: MethodConfig
+    llm: LLMConfig
     protocol: ProtocolConfig = field(default_factory=ProtocolConfig)
     runs_root: str = "runs"
     cache_root: str = "cache"
@@ -68,100 +101,82 @@ class Config:
 def _deep_merge(base: dict, override: dict) -> dict:
     out = copy.deepcopy(base)
     for key, val in override.items():
-        if key in out and isinstance(out[key], dict) and isinstance(val, dict):
-            out[key] = _deep_merge(out[key], val)
-        else:
-            out[key] = copy.deepcopy(val)
+        both = isinstance(out.get(key), dict) and isinstance(val, dict)
+        out[key] = _deep_merge(out[key], val) if both else copy.deepcopy(val)
     return out
 
 
 def parse_set_args(set_args: list[str]) -> dict:
-    # ["iti.alpha=20", "protocol.seed=43"] -> {"iti": {"alpha": "20"}, "protocol": {"seed": "43"}}
+    # ["steer.alpha=20", "protocol.seed=43"] -> {"steer": {"alpha": 20}, "protocol": {"seed": 43}}
     tree: dict = {}
     for item in set_args:
-        if "=" not in item:
-            raise ValueError(f"--set {item!r} must be of the form section.key=value")
-        dotted_key, _, value = item.partition("=")
-        parts = dotted_key.strip().split(".")
+        key, eq, value = item.partition("=")
+        require(bool(eq), f"--set {item!r} must be of the form section.key=value")
+        *parents, last = key.strip().split(".")
         node = tree
-        for part in parts[:-1]:
+        for part in parents:
             node = node.setdefault(part, {})
-        node[parts[-1]] = value.strip()
+        node[last] = yaml.safe_load(value)
     return tree
 
 
-def _coerce_value(raw: str, field_type) -> Any:
-    if isinstance(field_type, types.UnionType):
-        args = [a for a in typing.get_args(field_type) if a is not type(None)]
-        if len(args) == 1:
-            field_type = args[0]
-    if field_type is bool:
-        lowered = raw.lower()
-        if lowered in ("true", "1", "yes"):
-            return True
-        if lowered in ("false", "0", "no"):
-            return False
-        raise ValueError(f"cannot parse {raw!r} as bool")
-    if field_type in (int, float, str):
-        return field_type(raw)
-    if typing.get_origin(field_type) is list:
-        return [x.strip() for x in raw.split(",") if x.strip()]
-    return raw
+def _typed(name: str, value: Any, hint: Any) -> Any:
+    if isinstance(hint, types.UnionType):
+        if value is None:
+            return None
+        hint = next(a for a in typing.get_args(hint) if a is not types.NoneType)
+    kind = typing.get_origin(hint) or hint
+    if kind is list and isinstance(value, str):
+        value = [x.strip() for x in value.split(",") if x.strip()]
+    if kind is float and type(value) in (int, str):
+        # yaml reads 1e-3 as text
+        try:
+            value = float(value)
+        except ValueError:
+            pass
+    require(type(value) is kind, f"{name} must be {kind.__name__}, got {value!r}")
+    return value
 
 
-def coerce_overrides(tree: dict, section_classes: dict) -> dict:
-    out: dict = {}
-    for section_name, section_val in tree.items():
-        cls = section_classes.get(section_name)
-        if cls is None or not isinstance(section_val, dict):
-            out[section_name] = section_val
-            continue
-        hints = typing.get_type_hints(cls)
-        coerced = {}
-        for key, val in section_val.items():
-            if key not in hints:
-                raise ValueError(f"--set: unknown key {section_name}.{key!r}. Valid: {sorted(hints)}")
-            coerced[key] = _coerce_value(val, hints[key]) if isinstance(val, str) else val
-        out[section_name] = coerced
-    return out
+def _build(name: str, cls, raw: dict):
+    hints = typing.get_type_hints(cls)
+    unknown = set(raw) - set(hints)
+    require(not unknown, f"unknown key(s) in '{name}': {sorted(unknown)}. Valid: {sorted(hints)}")
+    return cls(**{key: _typed(f"{name}.{key}", value, hints[key]) for key, value in raw.items()})
 
 
-def _build_section(name: str, cls, raw: dict):
-    section = raw.get(name) or {}
-    if not isinstance(section, dict):
-        raise ValueError(f"config section '{name}' must be a mapping")
-    unknown = set(section) - set(cls.__dataclass_fields__)
-    if unknown:
-        raise ValueError(f"unknown key(s) in '{name}': {sorted(unknown)}. Valid: {sorted(cls.__dataclass_fields__)}")
-    return cls(**section)
+def _build_stage(name: str, raw: dict, override: dict):
+    options, method = STAGES[name], override.get("method", raw.get("method"))
+    require(method in options, f"{name}.method must be one of {sorted(options)}, got {method!r}")
+    cls = options[method].Settings
+    if method != raw.get("method"):
+        # Another method picked with --set: the yaml's settings that it does not have are dropped.
+        raw = {k: v for k, v in raw.items() if k in cls.__dataclass_fields__}
+    return _build(name, cls, raw | override)
 
 
-def load_config(method_name: str, method_cls, path: str | Path, model_config: str | Path | None = None,
-                set_args: list[str] | None = None) -> Config:
+def load_config(path: str | Path, set_args: list[str] | None = None) -> Config:
     raw: dict = {}
-    for p in (DEFAULT_CONFIG, path, model_config):
-        if p is None:
-            continue
-        p = Path(p)
+    for p in (DEFAULT_CONFIG, Path(path)):
         if not p.exists():
             raise FileNotFoundError(f"config not found: {p}")
-        with open(p) as f:
-            raw = _deep_merge(raw, yaml.safe_load(f) or {})
-    sections = {"llm": LLMConfig, "protocol": ProtocolConfig, method_name: method_cls}
-    if set_args:
-        raw = _deep_merge(raw, coerce_overrides(parse_set_args(set_args), sections))
+        raw = _deep_merge(raw, yaml.safe_load(p.read_text()) or {})
+    override = parse_set_args(set_args or [])
+    stages = {name: _build_stage(name, raw.pop(name, {}), override.pop(name, {})) for name in STAGES}
+    raw = _deep_merge(raw, override)
 
-    unknown_top = set(raw) - set(sections) - {"runs_root", "cache_root"}
-    if unknown_top:
-        raise ValueError(f"unknown top-level config key(s): {sorted(unknown_top)}")
+    unknown = set(raw) - {"model", "models", "protocol", "tune", "runs_root", "cache_root"}
+    require(not unknown, f"unknown top-level config key(s): {sorted(unknown)}")
+    model, models = raw["model"], raw["models"]
+    require(isinstance(model, str) and model in models, f"unknown model {model!r}; available in configs/default.yaml: {', '.join(models)}")
 
     cfg = Config(
-        method_name=method_name,
-        method=_build_section(method_name, method_cls, raw),
-        llm=_build_section("llm", LLMConfig, raw),
-        protocol=_build_section("protocol", ProtocolConfig, raw),
-        runs_root=raw.get("runs_root", "runs"),
-        cache_root=raw.get("cache_root", "cache"),
+        method_name=Path(path).stem,
+        method=MethodConfig(**stages, tune=_build("tune", src.tune.Settings, raw["tune"]) if raw.get("tune") else None),
+        llm=_build("models", LLMConfig, {"alias": model} | models[model]),
+        protocol=_build("protocol", ProtocolConfig, raw["protocol"]),
+        runs_root=raw["runs_root"],
+        cache_root=raw["cache_root"],
     )
     cfg.protocol.validate()
     cfg.method.validate()

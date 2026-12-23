@@ -1,3 +1,14 @@
-iti:
+# ITI: heads picked by probes, pushed along the average true minus average false output.
+# As REAL_ICLR validate_2fold.py --method iti --num_heads 48 --alpha 15 --use_center_of_mass
+
+locate:
+  method: iti                  # iti | real | disco
   num_heads: 48
+
+direction:
+  method: iti                  # iti | lofit | disco | tandem
+  adaptive_strength: false     # true: scale each head's push by its locate score, as real_iti does
+
+steer:
+  method: new_tokens           # new_tokens | every_token | mixture
   alpha: 15.0

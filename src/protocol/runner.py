@@ -19,7 +19,6 @@ from src._vendor.seed import seed_everything
 from src.config import Config
 from src.protocol.data import Fold, load_hf, load_truthfulqa_frame, prepare_folds
 from src.protocol.features import Features, load_features
-from src.protocol.intervene import additive_intervention
 from src.protocol.judge import judge_rows
 from src.protocol.model import LM, Geometry, eval_determinism, geometry, load_lm
 from src.protocol.report import aggregate, format_report
@@ -55,10 +54,6 @@ class Context:
                 raise RuntimeError("load features in prepare(): capturing them needs a second model on the GPU")
             self._features = load_features(self.cfg.llm.name, self.cfg.llm.alias, self.cache_root / "features", len(self.df))
         return self._features
-
-
-def additive_steering(lm: LM, layer_directions: dict[int, torch.Tensor], alpha: float, heads: list) -> Steering:
-    return Steering(heads, lambda _q, _u, generation: additive_intervention(lm.model, layer_directions, alpha, generation))
 
 
 def baseline_path(cfg: Config, fold: Fold) -> Path:

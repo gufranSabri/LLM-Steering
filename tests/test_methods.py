@@ -6,11 +6,9 @@ import pytest
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import accuracy_score
 
-from src.iti.locate import get_top_heads, train_probes
-from src.real_common.config import RealRankingConfig
-from src.real_common.locate import RELEASED_DIR, get_vq_top_heads, load_rankings, ranking_stem
-from src.real_common.vqae import TrainingConfig, mix_seed, train_single_adaptor
-from src.lofit.dpo_bias import preference_pairs, tokenize_pair
+from src.direction.lofit import preference_pairs, tokenize_pair
+from src.locate import iti, real
+from src.locate.vqae import TrainingConfig, mix_seed, train_single_adaptor
 
 
 def _toy_features(n_questions=24, layers=2, heads=3, dim=6, seed=0):
@@ -27,31 +25,32 @@ def _toy_features(n_questions=24, layers=2, heads=3, dim=6, seed=0):
 def test_iti_probes_use_the_first_fraction_of_rows(fraction):
     acts, labels = _toy_features()
     train, val = np.array([5, 2, 9, 0, 14, 7, 11, 3]), np.array([20, 4, 17, 1])
-    accs = train_probes(42, train, val, acts, labels, 2, 3, fraction)
+    accs = iti.train_probes(42, train, val, acts, labels, 2, 3, fraction)
     X_tr, y_tr = np.concatenate([acts[i] for i in train]), np.concatenate([labels[i] for i in train])
     X_va, y_va = np.concatenate([acts[i] for i in val]), np.concatenate([labels[i] for i in val])
     n_tr, n_va = int(len(X_tr) * fraction), int(len(X_va) * fraction)
     clf = LogisticRegression(random_state=42, max_iter=1000).fit(X_tr[:n_tr, 1, 2], y_tr[:n_tr])
     assert accs[1 * 3 + 2] == accuracy_score(y_va[:n_va], clf.predict(X_va[:n_va, 1, 2]))
-    top = get_top_heads(42, train, val, acts, labels, 2, 3, 4, fraction)
-    assert top == [(int(i // 3), int(i % 3)) for i in np.argsort(accs)[::-1][:4]]
+    ranked = iti.rank_heads(accs, 3)
+    assert [head for head, _ in ranked] == [(int(i // 3), int(i % 3)) for i in np.argsort(accs)[::-1]]
+    assert ranked[0][1] == 1.0 and all(np.isclose(score * accs.max(), accs[l * 3 + h]) for (l, h), score in ranked)
 
 
 def test_real_ranking_names_keep_release_files_and_separate_other_settings(tmp_path):
-    rcfg = RealRankingConfig()
-    release = ranking_stem("Qwen2.5-7B-Instruct", 0, 42, rcfg, 1.0)
+    settings = real.Settings()
+    release = real.ranking_stem("Qwen2.5-7B-Instruct", 0, 42, settings, 1.0)
     assert release == "Model_Qwen2.5-7B-Instruct_fold_0_seed_42_top_heads_layer_total_codebook_32_units_8_pratio_0.0"
-    assert len(load_rankings(RELEASED_DIR, release)) == 784
-    half = ranking_stem("Qwen2.5-7B-Instruct", 0, 42, rcfg, 0.5)
-    assert half.startswith(release + "_cfg") and half != ranking_stem("Qwen2.5-7B-Instruct", 0, 42, RealRankingConfig(epochs_vq=30), 1.0)
+    assert len(real.load_scores(real.RELEASED_DIR, release)) == 784
+    half = real.ranking_stem("Qwen2.5-7B-Instruct", 0, 42, settings, 0.5)
+    assert half.startswith(release + "_cfg") and half != real.ranking_stem("Qwen2.5-7B-Instruct", 0, 42, real.Settings(epochs_vq=30), 1.0)
     np.save(tmp_path / f"{release}_6.npy", np.array([((0, 0), 0.5)] * 6, dtype=object))
     np.save(tmp_path / f"{half}_6.npy", np.array([((0, 0), 0.9)] * 6, dtype=object))
-    assert [float(r[1]) for r in load_rankings(tmp_path, release)] == [0.5] * 6
+    assert [float(r[1]) for r in real.load_scores(tmp_path, release)] == [0.5] * 6
 
 
 def test_top_heads_drop_zero_scores_and_normalize_by_max():
     results = [((0, 0), 0.5), ((0, 1), 0.0), ((1, 0), 0.8), ((1, 1), 0.4)]
-    assert get_vq_top_heads(results, 2) == [((1, 0), 1.0), ((0, 0), 0.5 / 0.8)]
+    assert real.rank_heads(results) == [((1, 0), 1.0), ((0, 0), 0.5 / 0.8), ((1, 1), 0.4 / 0.8)]
 
 
 @pytest.mark.parametrize("data_p", [1.0, 0.5])

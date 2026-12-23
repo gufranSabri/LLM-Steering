@@ -1,10 +1,10 @@
 # real_lofit, step by step
 
-`real_lofit` is REAL's head picking followed by LoFiT's trained push: REAL chooses 32 heads, and LoFiT trains one vector per head so that the model prefers TruthfulQA's best answers over wrong ones. In this repo it is the method `real_iti` with `steer=lofit` and REAL's released heads, run as `real_lofit_llama2_7b_chat`.
+`real_lofit` is REAL's head picking followed by LoFiT's trained push: REAL chooses 32 heads, and LoFiT trains one vector per head so that the model prefers TruthfulQA's best answers over wrong ones. In this repo it is [configs/real_lofit.yaml](../configs/real_lofit.yaml), with REAL's released heads, run as `real_lofit_llama2_7b_chat`.
 
 ![Overview](images/real_lofit/0_overview.png)
 
-Model: Llama-2-7B-Chat, 32 layers × 32 heads = 1,024 heads. Everything is done twice, once per fold, using only the questions that fold does not test on. The running example is head (11, 5), REAL's top head in fold 1, and the goldfish question. ITI is in [iti.md](iti.md), and the two are compared in [comparison.md](comparison.md). [experts.md](experts.md) starts from the same heads.
+Model: Llama-2-7B-Chat, 32 layers × 32 heads = 1,024 heads. Everything is done twice, once per fold, using only the questions that fold does not test on. The running example is head (11, 5), REAL's top head in fold 1, and the goldfish question. ITI is in [iti.md](iti.md), and the two are compared in [comparison.md](comparison.md). [tandem.md](tandem.md) starts from the same heads.
 
 ## 1. Pick heads (REAL)
 
@@ -101,4 +101,4 @@ All numbers are percentages over both folds (817 questions). The unsteered row i
 
 Step 1e and the head lists use REAL's released grades. The release has no codes or per-answer scores, so the pictures in steps 1b to 1d come from rerunning REAL's method here on two heads: head (11, 5) gets 0.73 against 0.74 released, and head (28, 6) gets 0.53 against 0.52. The push lengths come from `runs/real_lofit_llama2_7b_chat/metrics.json`, and the heads' own output lengths from the saved activations of step 1a.
 
-Code: [vqae.py](../src/real_common/vqae.py) for steps 1b to 1d, [locate.py](../src/real_common/locate.py) for step 1e, [dpo_bias.py](../src/lofit/dpo_bias.py) for steps 2 and 3, [steering.py](../src/real_common/steering.py) and [intervene.py](../src/protocol/intervene.py) for step 4.
+Code: [vqae.py](../src/locate/vqae.py) for steps 1b to 1d, [locate/real.py](../src/locate/real.py) for step 1e, [direction/lofit.py](../src/direction/lofit.py) for steps 2 and 3, [every_token.py](../src/steer/every_token.py) for step 4.

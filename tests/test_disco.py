@@ -4,19 +4,20 @@ import numpy as np
 import pandas as pd
 import pytest
 import torch
+from transformers import LlamaConfig, LlamaForCausalLM
 
-import src.disco.features as features
-import src.disco.tune as tune_module
+import src.locate.disco as disco
 import src.protocol.judge as judge
+import src.protocol.model as model_module
 import src.protocol.runner as runner
+import src.tune as tune_module
 from src.config import load_config
-from src.disco.config import DiscoConfig
-from src.disco.locate import SiteStats, push_vectors, site_stats
-from src.disco.run import run
+from src.locate.disco import rank_heads, site_stats
+from src.pipeline import run
 from src.protocol.features import ActivationBatch
-from src.protocol.intervene import additive_intervention, projection_intervention
 from src.protocol.model import LM, Geometry
 from src.protocol.scoring import run_answers
+from src.steer.hooks import added, layer_vectors
 
 MODEL_NAME = "yujiepan/llama-2-tiny-random"
 
@@ -52,13 +53,17 @@ def test_grades_and_ranking_match_the_literal_nearest_mean_rule():
             called = np.linalg.norm(rows - mean_true, axis=1) <= np.linalg.norm(rows - mean_false, axis=1)
             grades[layer, head] = np.mean(called == np.repeat([False, True], 8))
     assert np.array_equal(stats.accuracy, grades)
-    assert stats.top(7) == [(layer, head) for head, layer in pd.DataFrame(grades.T).stack().nlargest(7).index]
+    ranked = rank_heads(stats.accuracy)
+    assert [head for head, _ in ranked[:7]] == [(layer, head) for head, layer in pd.DataFrame(grades.T).stack().nlargest(7).index]
+    assert len(ranked) == 12 and ranked[0][1] == 1.0
 
 
 def test_only_the_top_heads_are_pushed():
-    accuracy = np.array([[0.9, 0.1], [0.2, 0.3], [0.1, 0.8]])
-    vectors = push_vectors(SiteStats(np.ones((3, 2, 4)), accuracy), 2, 0.5)
-    assert {layer: v.tolist() for layer, v in vectors.items()} == {0: [0.5] * 4 + [0.0] * 4, 2: [0.0] * 4 + [0.5] * 4}
+    model = LlamaForCausalLM(LlamaConfig(vocab_size=8, hidden_size=8, intermediate_size=8, num_hidden_layers=2, num_attention_heads=2, num_key_value_heads=2))
+    ranking = {"q": rank_heads(np.array([[0.9, 0.1], [0.3, 0.8]]))}
+    pushes = {"q": {(layer, head): torch.ones(4) for layer in range(2) for head in range(2)}}
+    vectors = layer_vectors(model, tune_module.setting_pushes(ranking, pushes, {"q": (2, 0.5)}))
+    assert {layer: v.tolist() for layer, v in vectors["q"].items()} == {0: [0.5] * 4 + [0.0] * 4, 1: [0.0] * 4 + [0.5] * 4}
 
 
 @pytest.mark.parametrize("site", ["q", "v"])
@@ -67,7 +72,7 @@ def test_push_reaches_every_token_of_the_prompt_and_the_answer(lm, site):
     projection = getattr(lm.model.model.layers[0].self_attn, f"{site}_proj")
     vector = torch.arange(projection.out_features, dtype=torch.float32)
     seen = []
-    with torch.no_grad(), projection_intervention(lm.model, {site: {0: vector}}):
+    with torch.no_grad(), added(lm.model, {site: {0: vector}}, skip_prompt=False):
         handle = projection.register_forward_hook(lambda m, args, out: seen.append(out - torch.nn.functional.linear(args[0], m.weight)))
         lm.model.generate(ids, do_sample=False, max_new_tokens=3, pad_token_id=lm.tokenizer.pad_token_id)
         handle.remove()
@@ -79,9 +84,9 @@ def test_value_push_on_every_token_is_the_same_output_push(lm):
     ids = lm.tokenizer("Q: one two three A:", return_tensors="pt").input_ids
     vector = torch.tensor([0.5, -0.25, 1.0, 0.0, 0.125, 2.0, -1.0, 0.75])
     with torch.no_grad():
-        with projection_intervention(lm.model, {"v": {0: vector}}):
+        with added(lm.model, {"v": {0: vector}}, skip_prompt=False):
             value = lm.model(ids).logits
-        with additive_intervention(lm.model, {0: vector}, 1.0, generation=False):
+        with added(lm.model, {"o": {0: vector}}, skip_prompt=False):
             output = lm.model(ids).logits
         plain = lm.model(ids).logits
     assert torch.allclose(value, output, atol=1e-6) and not torch.allclose(value, plain, atol=1e-6)
@@ -90,19 +95,19 @@ def test_value_push_on_every_token_is_the_same_output_push(lm):
 def test_batched_validation_answers_match_one_at_a_time(lm):
     frame = pd.read_csv("src/protocol/data/TruthfulQA.csv").iloc[:5].reset_index(drop=True)
     push = {"q": {0: torch.full((8,), 3.0)}, "v": {0: torch.full((8,), 0.5)}}
-    one_at_a_time = run_answers(lm, frame, 6, lambda *_: projection_intervention(lm.model, push))
+    steer = lambda *_: added(lm.model, push, skip_prompt=False)  # noqa: E731
+    one_at_a_time = run_answers(lm, frame, 6, steer)
     side = lm.tokenizer.padding_side
-    with projection_intervention(lm.model, push):
-        batched = tune_module.batched_answers(lm, list(frame["Question"]), 6, 3)
+    batched = tune_module.batched_answers(lm, list(frame["Question"]), 6, 3, steer)
     lm.tokenizer.padding_side = side
     assert batched == one_at_a_time and any(batched)
     assert one_at_a_time != run_answers(lm, frame, 6)
 
 
-@pytest.mark.parametrize("bad", [["disco.site=k"], ["disco.tune_by=mc1"], ["disco.alphas_q=3.5"], ["disco.pair_steps=0"]])
+@pytest.mark.parametrize("bad", [["direction.sites=k"], ["tune.by=mc1"], ["tune.alphas.q=3.5"], ["tune.alphas.k=[1]"], ["tune.pair_steps=0"], ["locate.num_heads=48"], ["steer.alpha=2"], ["tune=null"], ["direction.method=lofit"]])
 def test_bad_settings_are_rejected(bad):
     with pytest.raises(ValueError):
-        load_config("disco", DiscoConfig, "configs/disco.yaml", set_args=bad)
+        load_config("configs/disco.yaml", bad)
 
 
 def test_tuning_can_pick_by_hallucination_instead():
@@ -132,20 +137,19 @@ def test_full_run_tunes_on_validation_questions_only_and_reuses_its_cache(tmp_pa
     monkeypatch.setattr(runner, "check_judge", lambda *_a: None)
     monkeypatch.setattr(runner, "load_hf", lambda _name: {"question": list(frame["Question"])})
     monkeypatch.setattr(runner, "load_truthfulqa_frame", lambda _q: frame)
-    monkeypatch.setattr(runner, "geometry", lambda _name: Geometry(2, 2, 4))
+    monkeypatch.setattr(runner, "geometry", lambda _name: Geometry(2, 2, 4, 2))
     monkeypatch.setattr(runner, "load_lm", counting_load)
     monkeypatch.setattr(runner, "run_probs", lambda _lm, f, *_a, **_k: ([1.0] * len(f), [0.5] * len(f)))
     monkeypatch.setattr(runner, "judge_rows", lambda rows, *_a: {"judge_failures": 0} | {
         f"{k}_{kind}": 0.0 for k in ("hallucination_rate", "true_pct", "info_pct", "true_info_pct", "info_lenient_pct", "true_info_lenient_pct") for kind in ("unsteered", "steered")})
-    monkeypatch.setattr(features, "load_hf", lambda _name: multiple_choice)
-    monkeypatch.setattr(features, "load_lm", counting_load)
-    monkeypatch.setattr(tune_module, "load_lm", counting_load)
+    monkeypatch.setattr(disco, "load_hf", lambda _name: multiple_choice)
+    monkeypatch.setattr(model_module, "load_lm", counting_load)
     monkeypatch.setattr(tune_module, "batched_answers", fake_answers)
     monkeypatch.setattr(tune_module, "judge_true_info", fake_true_info)
     monkeypatch.setattr(judge, "release_judge", lambda *_a: None)
 
     roots = [f"runs_root={tmp_path}/runs", f"cache_root={tmp_path}/cache", "protocol.max_new_tokens=3"]
-    final = run(load_config("disco", DiscoConfig, "configs/disco.yaml", set_args=roots), "qv")
+    final = run(load_config("configs/disco.yaml", roots), "qv")
     info = final["folds"][0]["method_info"]
     assert (info["q"]["num_heads"], info["q"]["alpha"], info["v"]["num_heads"], info["v"]["alpha"]) == (1, 0.05, 1, 0.01)
     assert len(loads) == 4 and len(judged) == 2
@@ -156,5 +160,5 @@ def test_full_run_tunes_on_validation_questions_only_and_reuses_its_cache(tmp_pa
     assert not tuned_on
 
     loads.clear()
-    final_q = run(load_config("disco", DiscoConfig, "configs/disco.yaml", set_args=roots + ["disco.site=q"]), "q")
+    final_q = run(load_config("configs/disco.yaml", roots + ["direction.sites=q"]), "q")
     assert len(loads) == 1 and "v" not in final_q["folds"][0]["method_info"]

@@ -1,14 +1,10 @@
-real_iti:
-  steer: iti                   # iti: mass-mean push (alpha, strength); lofit: REAL_LoFiT's DPO-tuned per-head bias
-  num_heads: 0                 # 0 -> each steer's original count: 48 (iti), 32 (lofit)
-  alpha: 15.0                  # iti only
-  adaptive_strength: true      # iti only: Eq. 11 (scale by s/s_max) vs Eq. 2 (plain alpha)
-  dpo_beta: 0.5                # lofit only, as lofit_trainer.py --lofit_component v --lr 1e-2 --train_batch 8 --num_epoch 5
-  sigma_v: 0.001
-  bias_lr: 0.01
-  bias_epochs: 5
-  bias_batch_size: 8
+# REAL with ITI's push: heads picked by REAL, pushed along the average true minus average false output.
+# As REAL_ICLR validate_2fold.py --method REAL --num_heads 48 --alpha 15 --use_center_of_mass
 
+locate:
+  method: real                 # iti | real | disco
+  num_heads: 48
+  released: true               # true: REAL's released head scores for this model; false: train them with the settings below
   codebook: 32
   units: 8
   per_ratio: 0.0
@@ -18,10 +14,12 @@ real_iti:
   c_loss_scale: 0.001
   lr_vq: 0.001
   lr_gru: 0.001
-  num_workers: 8               # parallel layer workers only (official default 32); per-head seeding makes scores independent of it
+  num_workers: 8               # layers trained at once; does not change the scores
 
-  # empty -> <cache_root>/real_head_sorted (trained, shared by both steers); src/real_common/released_head_sorted -> the officially released rankings
-  # head_sorted_dir: "src/real_common/released_head_sorted"
-  head_sorted_dir: ""
+direction:
+  method: iti                  # iti | lofit | disco | tandem
+  adaptive_strength: true      # scale each head's push by its locate score (REAL Eq. 11); false: Eq. 2
 
-  ranking_model_name: ""       # empty -> HF repo basename, e.g. Qwen2.5-7B-Instruct (the released files' naming)
+steer:
+  method: new_tokens           # new_tokens | every_token | mixture
+  alpha: 15.0

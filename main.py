@@ -1,30 +1,30 @@
-# Routes to a steering method: every method runs under the same shared protocol (src/protocol/), only LOCATE/DIRECTION differ.
+# Runs one experiment: a method's yaml on top of configs/default.yaml, with --set on top of both.
 
 from __future__ import annotations
 
 import argparse
-import importlib
+from pathlib import Path
 
 from src.config import load_config
-
-METHODS = ("iti", "real_iti", "disco", "experts")
+from src.pipeline import run
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("method", choices=METHODS)
-    parser.add_argument("--run-name", required=True)
-    parser.add_argument("--config", default=None, help="method config; default configs/<method>.yaml")
-    parser.add_argument("--model-config", default=None, help="e.g. configs/models/qwen2.5_7b_instruct.yaml")
-    parser.add_argument(
-        "--set", dest="set_args", action="append", default=[], metavar="section.key=value",
-        help="override any config value, e.g. --set iti.alpha=20 --set protocol.seed=43; applied last",
-    )
+    parser.add_argument("--config", required=True, help="e.g. configs/iti.yaml")
+    parser.add_argument("--run-name", default=None, help="default: <config>_<model>")
+    parser.add_argument("--set", dest="set_args", nargs="+", action="extend", default=[], metavar="key=value",
+                        help="override any setting, e.g. --set model=llama2_7b_chat locate.method=real steer.alpha=20")
     args = parser.parse_args()
 
-    method_config = importlib.import_module(f"src.{args.method}.config").METHOD_CONFIG
-    cfg = load_config(args.method, method_config, args.config or f"configs/{args.method}.yaml", args.model_config, args.set_args)
-    importlib.import_module(f"src.{args.method}.run").run(cfg, args.run_name)
+    cfg = load_config(args.config, args.set_args)
+    run_name = args.run_name or f"{cfg.method_name}_{cfg.llm.alias}"
+    done = Path(cfg.runs_root) / run_name / "metrics.json"
+    if done.exists():
+        print(f"{done} already exists, skipping {run_name}")
+        return
+
+    run(cfg, run_name)
 
 
 if __name__ == "__main__":

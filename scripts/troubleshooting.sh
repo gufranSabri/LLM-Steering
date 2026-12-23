@@ -21,25 +21,20 @@ export PYTHONDONTWRITEBYTECODE=1
 export HF_HUB_DISABLE_XET=1
 export TF_CPP_MIN_LOG_LEVEL=3
 export HF_HOME=/home/ahmedubc/scratch/hf_cache
-˜
+
 bash scripts/install.sh #--ollama
 
 # ── STEP 2: RUN A METHOD ────────────────────────────────────────────────────
-# Every method shares configs/default.yaml's protocol section; override with --set.
+# scripts/<method>.sh has every method's main command and its ablations.
 
-export PYTHONPATH="$PWD:${PYTHONPATH:-}"
+python main.py --config configs/iti.yaml --set model=llama2_7b_chat
+python main.py --config configs/real_iti.yaml --set model=llama2_7b_chat
+python main.py --config configs/real_lofit.yaml --set model=llama2_7b_chat
+python main.py --config configs/disco.yaml --run-name disco_qv_llama2_7b_chat --set model=llama2_7b_chat
+python main.py --config configs/tandem.yaml --set model=llama2_7b_chat
 
-bash scripts/run.sh qwen2.5_7b_instruct iti iti_qwen_instruct
-bash scripts/run.sh qwen2.5_7b_instruct real_iti real_iti_qwen_instruct
-bash scripts/run.sh qwen2.5_7b_instruct real_iti real_iti_qwen_instruct_released --set real_iti.head_sorted_dir=src/real_common/released_head_sorted
-bash scripts/run.sh qwen2.5_7b_instruct real_iti real_lofit_qwen_instruct --set real_iti.steer=lofit
-
-# REAL's release trains ITI's probes on 50% of the data:
-bash scripts/run.sh qwen2.5_7b_instruct iti iti_qwen_instruct_p0.5 --set protocol.probe_data_fraction=0.5
+# Another way of picking heads, on any method:
+python main.py --config configs/real_lofit.yaml --run-name iti_lofit_llama2_7b_chat --set model=llama2_7b_chat locate.method=iti
 
 # Paper Table 3's judge:
-bash scripts/run.sh qwen2.5_7b_instruct real_iti real_iti_qwen_instruct_gpt5mini --set protocol.judge_backend=openai --set protocol.judge_model=gpt-5-mini
-
-# Another model:
-bash scripts/run.sh llama_7b iti iti_llama7b
-
+python main.py --config configs/real_iti.yaml --run-name real_iti_gpt5mini_llama2_7b_chat --set model=llama2_7b_chat protocol.judge_backend=openai protocol.judge_model=gpt-5-mini

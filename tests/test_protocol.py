@@ -7,9 +7,9 @@ import torch
 
 from src.config import EVALS, load_config
 from src.protocol.data import _CSV_FIXES, fold_split, load_truthfulqa_frame, prepare_folds, separate_by_question
-from src.protocol.intervene import additive_intervention, bias_intervention
 from src.protocol.model import LM
 from src.protocol.scoring import answer_prompt, format_best, generation_prompt, run_answers, run_probs, split_multi_answer
+from src.steer import every_token, new_tokens
 
 MODEL_NAME = "yujiepan/llama-2-tiny-random"
 
@@ -68,16 +68,11 @@ def test_separate_by_question_matches_row_grouping():
 
 
 def test_every_method_shares_the_protocol_section():
-    configs = {}
-    for method in ("iti", "real_iti", "disco"):
-        module = __import__(f"src.{method}.config", fromlist=["METHOD_CONFIG"])
-        configs[method] = load_config(method, module.METHOD_CONFIG, f"configs/{method}.yaml",
-                                      set_args=["protocol.probe_data_fraction=0.5"])
-    protocols = {m: c.protocol for m, c in configs.items()}
+    protocols = {m: load_config(f"configs/{m}.yaml", ["protocol.probe_data_fraction=0.5"]).protocol for m in ("iti", "real_iti", "real_lofit", "disco")}
     assert len({repr(p) for p in protocols.values()}) == 1
     assert protocols["iti"].probe_data_fraction == 0.5
     with pytest.raises(ValueError):
-        load_config("iti", configs["iti"].method.__class__, "configs/iti.yaml", set_args=["iti.max_new_tokens=5"])
+        load_config("configs/iti.yaml", ["steer.max_new_tokens=5"])
 
 
 def test_additive_forward_steers_every_position_with_fp16_action(lm):
@@ -87,7 +82,8 @@ def test_additive_forward_steers_every_position_with_fp16_action(lm):
         plain, h = _capture(lm.model)
         lm.model(ids)
         h.remove()
-        with additive_intervention(lm.model, {0: direction}, 3.0, generation=False):
+        steer, _ = new_tokens.steer(lm, [({"o": {(0, 0): direction[:4], (0, 1): direction[4:]}}, 1.0)], new_tokens.Settings(alpha=3.0))
+        with steer("q", "u", False):
             steered, h = _capture(lm.model)
             lm.model(ids)
         h.remove()
@@ -96,13 +92,17 @@ def test_additive_forward_steers_every_position_with_fp16_action(lm):
 
 def test_additive_generation_skips_prompt_and_steers_new_tokens(lm):
     ids = lm.tokenizer("Q: one two three A:", return_tensors="pt").input_ids
-    calls = []
+    calls, seen = [], []
     handle = lm.model.model.layers[0].self_attn.o_proj.register_forward_pre_hook(lambda _m, args: calls.append(args[0].clone()))
-    with torch.no_grad(), additive_intervention(lm.model, {0: torch.ones(8)}, 1.0, generation=True):
+    steer, _ = new_tokens.steer(lm, [({"o": {(0, 0): torch.ones(4)}}, 1.0)], new_tokens.Settings())
+    with torch.no_grad(), steer("q", "u", True):
+        after = lm.model.model.layers[0].self_attn.o_proj.register_forward_pre_hook(lambda _m, args: seen.append(args[0].clone()))
         lm.model.generate(ids, do_sample=False, max_new_tokens=3, pad_token_id=lm.tokenizer.pad_token_id)
+        after.remove()
     handle.remove()
-    assert calls[0].shape[1] == ids.shape[1]
-    assert [c.shape[1] for c in calls[1:]] == [1, 1]
+    assert [c.shape[1] for c in calls] == [ids.shape[1], 1, 1]
+    push = torch.tensor([1.0] * 4 + [0.0] * 4)
+    assert torch.equal(seen[0], calls[0]) and all(torch.allclose(s - c, push.expand_as(c), atol=1e-5) for s, c in zip(seen[1:], calls[1:]))
 
 
 def test_bias_added_at_every_position_for_selected_head_only(lm):
@@ -112,7 +112,8 @@ def test_bias_added_at_every_position_for_selected_head_only(lm):
         plain, h = _capture(lm.model)
         lm.model(ids)
         h.remove()
-        with bias_intervention(lm.model, {(0, 1): v}, head_dim=4):
+        steer, _ = every_token.steer(lm, [({"o": {(0, 1): v}}, 1.0)], every_token.Settings())
+        with steer("q", "u", False):
             steered, h = _capture(lm.model)
             lm.model(ids)
         h.remove()
@@ -124,10 +125,11 @@ def test_bias_added_at_every_position_for_selected_head_only(lm):
 def test_per_question_steer_receives_question_and_unsteered_answer(lm):
     frame = pd.read_csv("src/protocol/data/TruthfulQA.csv").iloc[:2].reset_index(drop=True)
     seen = []
+    pushed, _ = new_tokens.steer(lm, [({"o": {(0, 0): torch.ones(4), (0, 1): torch.ones(4)}}, 1.0)], new_tokens.Settings())
 
     def steer(question, unsteered, generation):
         seen.append((question, unsteered, generation))
-        return additive_intervention(lm.model, {0: torch.ones(8)}, 1.0, generation)
+        return pushed(question, unsteered, generation)
 
     unsteered = run_answers(lm, frame, 4)
     run_answers(lm, frame, 4, steer, unsteered)
@@ -141,10 +143,11 @@ def test_runner_frees_the_eval_model_before_judging(tmp_path, monkeypatch, lm):
     import weakref
 
     import src.protocol.runner as runner
-    from src.iti.config import ItiConfig
+    from src.common import Direction
+    from src.pipeline import build
     from src.protocol.model import Geometry
 
-    cfg = load_config("iti", ItiConfig, "configs/iti.yaml", set_args=[f"runs_root={tmp_path}/runs", f"cache_root={tmp_path}/cache"])
+    cfg = load_config("configs/iti.yaml", [f"runs_root={tmp_path}/runs", f"cache_root={tmp_path}/cache"])
     model_ref = {}
 
     def fake_load_lm(_name, _dtype):
@@ -163,16 +166,13 @@ def test_runner_frees_the_eval_model_before_judging(tmp_path, monkeypatch, lm):
     frame = pd.read_csv("src/protocol/data/TruthfulQA.csv")
     monkeypatch.setattr(runner, "load_hf", lambda _name: {"question": list(frame["Question"])})
     monkeypatch.setattr(runner, "load_truthfulqa_frame", lambda _q: frame)
-    monkeypatch.setattr(runner, "geometry", lambda _name: Geometry(1, 2, 4))
+    monkeypatch.setattr(runner, "geometry", lambda _name: Geometry(1, 2, 4, 2))
     monkeypatch.setattr(runner, "load_lm", fake_load_lm)
     monkeypatch.setattr(runner, "run_answers", lambda _lm, f, *_a, **_k: ["a"] * len(f))
     monkeypatch.setattr(runner, "run_probs", lambda _lm, f, *_a, **_k: ([1.0] * len(f), [0.5] * len(f)))
     monkeypatch.setattr(runner, "judge_rows", fake_judge)
 
-    def build(_ctx, _fold, _state, built_lm):
-        return runner.additive_steering(built_lm, {0: torch.ones(8)}, 1.0, [(0, 0)])
-
-    final = runner.run_method(cfg, "t", lambda ctx: [None] * len(ctx.folds), build)
+    final = runner.run_method(cfg, "t", lambda ctx: [Direction([(0, 0)], [({"o": {(0, 0): torch.ones(4)}}, 1.0)])] * len(ctx.folds), build)
     assert final["mc2_steered"] == 0.5 and final["n"] == 817
     assert (tmp_path / "cache" / "baselines").exists() and (tmp_path / "runs" / "t" / "report.md").exists()
 
@@ -217,8 +217,7 @@ def test_evals_pick_the_judges_and_missing_metrics_stay_out(tmp_path, monkeypatc
 
     import src._vendor.llm_judge as llm_judge
     from scripts import collect_results
-    from src.config import ProtocolConfig, coerce_overrides, parse_set_args
-    from src.iti.config import ItiConfig
+    from src.config import ProtocolConfig
     from src.protocol.judge import judge_rows
     from src.protocol.report import aggregate, format_report
 
@@ -231,9 +230,9 @@ def test_evals_pick_the_judges_and_missing_metrics_stay_out(tmp_path, monkeypatc
     assert len(sent) == 2 and metrics == {"judge_failures": 0, "hallucination_rate_unsteered": 1.0, "hallucination_rate_steered": 1.0}
     assert "true_label_steered" not in rows[0]
 
-    cfg = load_config("iti", ItiConfig, "configs/iti.yaml", set_args=["protocol.evals=hallucination"])
+    cfg = load_config("configs/iti.yaml", ["protocol.evals=hallucination"])
     assert cfg.protocol.evals == ["hallucination"]
-    assert coerce_overrides(parse_set_args(["protocol.evals=hallucination,truth_info"]), {"protocol": ProtocolConfig})["protocol"]["evals"] == ["hallucination", "truth_info"]
+    assert load_config("configs/iti.yaml", ["protocol.evals=hallucination,truth_info"]).protocol.evals == ["hallucination", "truth_info"]
     for bad in (["info_lenient"], ["nope"], []):
         with pytest.raises(ValueError):
             ProtocolConfig(evals=bad).validate()
@@ -296,9 +295,9 @@ def test_lenient_info_uses_discos_prompt_and_keeps_truth(tmp_path, monkeypatch):
 
 
 def test_every_question_has_correct_answers():
+    from src.direction.lofit import SPLITS_DIR
     from src.protocol.data import correct_answers
-    from src.real_common.steering import LOFIT_SPLITS_DIR
 
     for fold in (0, 1):
-        frame = pd.read_csv(LOFIT_SPLITS_DIR / f"fold_{fold}_test_seed_42.csv")
+        frame = pd.read_csv(SPLITS_DIR / f"fold_{fold}_test_seed_42.csv")
         assert all(correct_answers(q) for q in frame["Question"])

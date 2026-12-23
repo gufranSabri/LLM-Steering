@@ -1,3 +1,0 @@
-llm:
-  name: huggyllama/llama-7b
-  alias: llama_7b

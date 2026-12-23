@@ -1,0 +1,19 @@
+# REAL_LoFiT: heads picked by REAL, one push per head trained by LoFiT to prefer true answers.
+# As lofit_trainer.py --lofit_component v --lr 1e-2 --train_batch 8 --num_epoch 5
+
+locate:
+  method: real                 # iti | real | disco
+  num_heads: 32
+  released: true               # false: train the head scores, with the settings listed in real_iti.yaml
+
+direction:
+  method: lofit                # iti | lofit | disco | tandem
+  beta: 0.5
+  sigma: 0.001                 # size of the random starting push
+  lr: 0.01
+  epochs: 5
+  batch_size: 8
+
+steer:
+  method: every_token          # new_tokens | every_token | mixture
+  alpha: 1.0

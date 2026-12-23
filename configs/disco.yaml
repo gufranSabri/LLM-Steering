@@ -1,8 +1,21 @@
-disco:
-  site: qv                     # q | v | qv; qv reuses the k and alpha found for q and v, as the paper does
-  head_fractions: [0.046875, 0.2734375, 0.5, 0.75, 1.0]   # the paper's seed k: 48, 280, 512, 768, 1024 of 1,024 heads
-  alphas_q: [0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0]
-  alphas_v: [0.1, 0.25, 0.5, 0.75, 1.0, 2.0, 4.0]
-  pair_steps: 10               # qv only: M pairs (i/M * alpha_q, i/M * alpha_v)
-  tune_batch_size: 32
-  tune_by: true_info           # true_info: highest judged Truth x Info, as the paper; hallucination: lowest hallucination rate
+# DISCO: queries and values pushed along the average true minus average false one, with k and alpha tuned per fold.
+
+locate:
+  method: disco                # iti | real | disco
+
+direction:
+  method: disco                # iti | lofit | disco | tandem
+  sites: qv                    # q | v | qv
+
+steer:
+  method: every_token          # new_tokens | every_token | mixture
+
+# Tries every k and alpha on the validation questions, instead of a fixed locate.num_heads and steer.alpha.
+tune:
+  by: true_info                # true_info: highest judged Truth x Info, as the paper; hallucination: lowest hallucination rate
+  head_fractions: [0.046875, 0.2734375, 0.5, 0.75, 1.0]   # the paper's k: 48, 280, 512, 768, 1024 of 1,024 heads
+  alphas:
+    q: [0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0]
+    v: [0.1, 0.25, 0.5, 0.75, 1.0, 2.0, 4.0]
+  pair_steps: 10               # qv only: keeps the k and alpha found for q and v and tries i/10 of both alphas
+  batch_size: 32

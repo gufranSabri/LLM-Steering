@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import gc
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import torch
@@ -17,6 +19,7 @@ class Geometry:
     num_layers: int
     num_heads: int
     head_dim: int
+    num_value_heads: int
 
 
 def load_lm(name: str, dtype: torch.dtype) -> LM:
@@ -31,11 +34,24 @@ def load_lm(name: str, dtype: torch.dtype) -> LM:
     return LM(model, tokenizer, next(model.parameters()).device)
 
 
+@contextmanager
+def temporary_lm(name: str, dtype: torch.dtype):
+    # For work before the eval model is loaded: only one 7B model fits on the GPU at a time.
+    lm = load_lm(name, dtype)
+    try:
+        yield lm
+    finally:
+        lm.model = None  # the caller still holds lm, so dropping the name here would not free the weights
+        gc.collect()
+        torch.cuda.empty_cache()
+
+
 def geometry(name: str) -> Geometry:
     from transformers import AutoConfig
 
     config = AutoConfig.from_pretrained(name)
-    return Geometry(config.num_hidden_layers, config.num_attention_heads, config.hidden_size // config.num_attention_heads)
+    heads = config.num_attention_heads
+    return Geometry(config.num_hidden_layers, heads, config.hidden_size // heads, getattr(config, "num_key_value_heads", None) or heads)
 
 
 def eval_determinism() -> None:

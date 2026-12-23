@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gc
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,7 +12,7 @@ from src._vendor.logger import get_logger
 from src._vendor.progress import progress
 from src._vendor.qkv_hooks import get_decoder_layers, read_geometry
 from src.protocol.data import load_hf, mc2_rows, separate_by_question, tuning_rows
-from src.protocol.model import load_lm
+from src.protocol.model import temporary_lm
 
 log = get_logger(__name__)
 
@@ -78,14 +77,11 @@ def load_features(model_name: str, alias: str, features_dir: Path, n_questions: 
     missing = [p for p in (mc2_path, tuning_path) if not p.exists()]
     if missing:
         log.info(f"capturing fp16 feature banks: {[p.name for p in missing]}")
-        lm = load_lm(model_name, torch.float16)
-        if not mc2_path.exists():
-            save_batch(mc2_path, capture(lm, mc2_rows(load_hf("multiple_choice")), "features (tqa_mc2)"))
-        if not tuning_path.exists():
-            save_batch(tuning_path, capture(lm, tuning_rows(load_hf("generation"), FEATURE_SEED), "features (tqa_gen_end_q)"))
-        del lm
-        gc.collect()
-        torch.cuda.empty_cache()
+        with temporary_lm(model_name, torch.float16) as lm:
+            if not mc2_path.exists():
+                save_batch(mc2_path, capture(lm, mc2_rows(load_hf("multiple_choice")), "features (tqa_mc2)"))
+            if not tuning_path.exists():
+                save_batch(tuning_path, capture(lm, tuning_rows(load_hf("generation"), FEATURE_SEED), "features (tqa_gen_end_q)"))
     mc2 = load_batch(mc2_path)
     separated_acts, separated_labels = separate_by_question(mc2.head_wise, mc2.labels, mc2.question_idx, n_questions)
     return Features(separated_acts, separated_labels, load_batch(tuning_path).head_wise)
