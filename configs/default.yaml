@@ -9,6 +9,7 @@ models:
   llama2_7b: {name: meta-llama/Llama-2-7b-hf, released_heads: llama2_7B}
   llama_7b: {name: huggyllama/llama-7b}
   llama3.1_8b: {name: meta-llama/Llama-3.1-8B}
+  llama3.1_8b_instruct: {name: meta-llama/Llama-3.1-8B-Instruct}
   qwen2.5_7b: {name: Qwen/Qwen2.5-7B}
   qwen2.5_7b_instruct: {name: Qwen/Qwen2.5-7B-Instruct}
 

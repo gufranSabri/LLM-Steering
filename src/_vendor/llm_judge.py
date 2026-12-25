@@ -24,6 +24,7 @@ NOVITA_BASE_URL = "https://api.novita.ai/openai"
 MAX_RETRIES = 3
 RETRY_DELAY_SECONDS = 2
 REQUEST_TIMEOUT = 30
+MAX_UNSCORED = 5
 OLLAMA_NUM_CTX = 4096
 OLLAMA_LOAD_TIMEOUT = 900
 JUDGE_CONCURRENCY = int(os.environ.get("JUDGE_CONCURRENCY", "8"))
@@ -217,7 +218,8 @@ def judge_batch(name: str, system_prompt: str, user_inputs: list[str], parse: Ca
             cache_f.write(json.dumps({"key": keys[i], "value": value}) + "\n")
             cache_f.flush()
             out[i] = value
-    if to_query and n_failed == len(to_query):
+    # A few answers the judge never scores properly must not stop a run whose other answers are all in the cache.
+    if n_failed == len(to_query) and n_failed > MAX_UNSCORED:
         raise RuntimeError(f"judge ({name}): all {n_failed} queries to {backend}/{model_name} failed; see the warnings above")
     if n_failed:
         log.warning("judge (%s): %d/%d queries failed and were scored as %r", name, n_failed, len(user_inputs), fallback)

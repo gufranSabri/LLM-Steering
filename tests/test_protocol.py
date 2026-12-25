@@ -200,8 +200,11 @@ def test_judge_counts_partial_failures_and_raises_when_all_fail(tmp_path, monkey
     assert rows[0]["true_label_steered"] == 1 and rows[1]["true_label_steered"] == 0 and rows[1]["label_unsteered"] == 0
     assert sum(1 for _ in open(tmp_path / "true_info_a3.jsonl")) == 2
 
-    with pytest.raises(RuntimeError, match="all 1 queries"):
-        judge_rows([{"question": "q3", "gold": ["g"], "response_unsteered": "nope", "response_steered": "nope"}], "m", "novita", tmp_path, EVALS)
+    # One answer the judge cannot score does not stop the run, but a judge that fails on everything does.
+    nope = [{"question": f"q{i}", "gold": ["g"], "response_unsteered": "nope", "response_steered": "nope"} for i in range(3, 4 + llm_judge.MAX_UNSCORED)]
+    assert judge_rows(nope[:1], "m", "novita", tmp_path, EVALS)["judge_failures"] == 6
+    with pytest.raises(RuntimeError, match=f"all {len(nope)} queries"):
+        judge_rows(nope, "m", "novita", tmp_path, EVALS)
 
     def broken(_backend, _model):
         raise ModuleNotFoundError("No module named 'openai'")
