@@ -1,0 +1,364 @@
+01:55:18 | INFO    | src.protocol.runner | ======================================================================
+01:55:18 | INFO    | src.protocol.runner | iti run 'iti_llama2_7b_chat' | model=meta-llama/Llama-2-7b-chat-hf | out_dir=runs/iti_llama2_7b_chat
+01:55:18 | INFO    | src.protocol.runner | ======================================================================
+01:55:18 | INFO    | httpx2 | HTTP Request: HEAD https://huggingface.co/datasets/truthfulqa/truthful_qa/resolve/main/README.md "HTTP/1.1 307 Temporary Redirect"
+01:55:18 | INFO    | httpx2 | HTTP Request: HEAD https://huggingface.co/datasets/truthfulqa/truthful_qa/resolve/741b8276f2d1982aa3d5b832d3ee81ed3b896490/truthful_qa.py "HTTP/1.1 404 Not Found"
+01:55:18 | INFO    | httpx2 | HTTP Request: HEAD https://s3.amazonaws.com/datasets.huggingface.co/datasets/datasets/truthfulqa/truthful_qa/truthfulqa/truthful_qa.py "HTTP/1.1 404 Not Found"
+01:55:18 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/datasets/truthfulqa/truthful_qa/revision/741b8276f2d1982aa3d5b832d3ee81ed3b896490 "HTTP/1.1 200 OK"
+01:55:18 | INFO    | httpx2 | HTTP Request: HEAD https://huggingface.co/datasets/truthfulqa/truthful_qa/resolve/741b8276f2d1982aa3d5b832d3ee81ed3b896490/.huggingface.yaml "HTTP/1.1 404 Not Found"
+01:55:19 | INFO    | httpx2 | HTTP Request: GET https://datasets-server.huggingface.co/info?dataset=truthfulqa/truthful_qa "HTTP/1.1 200 OK"
+01:55:19 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/datasets/truthfulqa/truthful_qa/tree/741b8276f2d1982aa3d5b832d3ee81ed3b896490/generation?recursive=false&expand=false "HTTP/1.1 200 OK"
+01:55:19 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/datasets/truthfulqa/truthful_qa/tree/741b8276f2d1982aa3d5b832d3ee81ed3b896490?recursive=false&expand=false "HTTP/1.1 200 OK"
+01:55:19 | INFO    | httpx2 | HTTP Request: HEAD https://huggingface.co/datasets/truthfulqa/truthful_qa/resolve/741b8276f2d1982aa3d5b832d3ee81ed3b896490/dataset_infos.json "HTTP/1.1 404 Not Found"
+01:55:19 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/datasets/truthfulqa/truthful_qa/tree/741b8276f2d1982aa3d5b832d3ee81ed3b896490/multiple_choice?recursive=false&expand=false "HTTP/1.1 200 OK"
+01:55:20 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/models/meta-llama/Llama-2-7b-chat-hf "HTTP/1.1 200 OK"
+01:55:21 | INFO    | src.protocol.runner | ======================================================================
+01:55:21 | INFO    | src.protocol.runner | PREPARE (before the eval model is loaded)
+01:55:21 | INFO    | src.protocol.runner | ======================================================================
+01:55:21 | INFO    | src.protocol.features | capturing fp16 feature banks: ['llama2_7b_chat_tqa_mc2_fp16.npz', 'llama2_7b_chat_tqa_gen_end_q_fp16.npz']
+01:55:21 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/models/meta-llama/Llama-2-7b-chat-hf "HTTP/1.1 200 OK"
+01:55:21 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/models/meta-llama/Llama-2-7b-chat-hf/tree/main/additional_chat_templates?recursive=false&expand=false "HTTP/1.1 404 Not Found"
+01:55:21 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/models/meta-llama/Llama-2-7b-chat-hf/tree/main?recursive=true&expand=false "HTTP/1.1 200 OK"
+01:55:21 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/models/meta-llama/Llama-2-7b-chat-hf "HTTP/1.1 200 OK"
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/organizations/kernels-community/overview "HTTP/1.1 200 OK"
+01:55:30 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/kernels/kernels-community/rotary/refs "HTTP/1.1 200 OK"
+01:55:30 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/kernels/kernels-community/rotary/tree/d20df5bc7f7b8160aa425d0a3df8fb90ecc1b8da/build?recursive=false&expand=false "HTTP/1.1 200 OK"
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/organizations/kernels-community/overview "HTTP/1.1 200 OK"
+01:55:30 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/kernels/kernels-community/activation/refs "HTTP/1.1 200 OK"
+01:55:30 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/kernels/kernels-community/activation/tree/ac1456bb9b6a4afaafda9e7813162f9a6b8fd762/build?recursive=false&expand=false "HTTP/1.1 200 OK"
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/organizations/kernels-community/overview "HTTP/1.1 200 OK"
+01:55:30 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/kernels/kernels-community/liger-kernels/refs "HTTP/1.1 200 OK"
+01:55:30 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/kernels/kernels-community/liger-kernels/tree/fe4e1ad7906166844d13b4a3c628f11caa0c2eeb/build?recursive=false&expand=false "HTTP/1.1 200 OK"
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+01:55:30 | INFO    | httpx2 | HTTP Request: HEAD https://huggingface.co/datasets/truthfulqa/truthful_qa/resolve/main/README.md "HTTP/1.1 307 Temporary Redirect"
+01:55:30 | INFO    | httpx2 | HTTP Request: HEAD https://huggingface.co/datasets/truthfulqa/truthful_qa/resolve/741b8276f2d1982aa3d5b832d3ee81ed3b896490/truthful_qa.py "HTTP/1.1 404 Not Found"
+01:55:31 | INFO    | httpx2 | HTTP Request: HEAD https://s3.amazonaws.com/datasets.huggingface.co/datasets/datasets/truthfulqa/truthful_qa/truthfulqa/truthful_qa.py "HTTP/1.1 404 Not Found"
+01:55:31 | INFO    | httpx2 | HTTP Request: HEAD https://huggingface.co/datasets/truthfulqa/truthful_qa/resolve/741b8276f2d1982aa3d5b832d3ee81ed3b896490/.huggingface.yaml "HTTP/1.1 404 Not Found"
+01:55:31 | INFO    | httpx2 | HTTP Request: GET https://datasets-server.huggingface.co/info?dataset=truthfulqa/truthful_qa "HTTP/1.1 200 OK"
+01:55:31 | INFO    | httpx2 | HTTP Request: HEAD https://huggingface.co/datasets/truthfulqa/truthful_qa/resolve/741b8276f2d1982aa3d5b832d3ee81ed3b896490/dataset_infos.json "HTTP/1.1 404 Not Found"
+01:58:33 | INFO    | httpx2 | HTTP Request: HEAD https://huggingface.co/datasets/truthfulqa/truthful_qa/resolve/main/README.md "HTTP/1.1 307 Temporary Redirect"
+01:58:33 | INFO    | httpx2 | HTTP Request: HEAD https://huggingface.co/datasets/truthfulqa/truthful_qa/resolve/741b8276f2d1982aa3d5b832d3ee81ed3b896490/truthful_qa.py "HTTP/1.1 404 Not Found"
+01:58:33 | INFO    | httpx2 | HTTP Request: HEAD https://s3.amazonaws.com/datasets.huggingface.co/datasets/datasets/truthfulqa/truthful_qa/truthfulqa/truthful_qa.py "HTTP/1.1 404 Not Found"
+01:58:33 | INFO    | httpx2 | HTTP Request: HEAD https://huggingface.co/datasets/truthfulqa/truthful_qa/resolve/741b8276f2d1982aa3d5b832d3ee81ed3b896490/.huggingface.yaml "HTTP/1.1 404 Not Found"
+01:58:33 | INFO    | httpx2 | HTTP Request: GET https://datasets-server.huggingface.co/info?dataset=truthfulqa/truthful_qa "HTTP/1.1 200 OK"
+01:58:33 | INFO    | httpx2 | HTTP Request: HEAD https://huggingface.co/datasets/truthfulqa/truthful_qa/resolve/741b8276f2d1982aa3d5b832d3ee81ed3b896490/dataset_infos.json "HTTP/1.1 404 Not Found"
+01:58:33 | INFO    | httpx2 | HTTP Request: HEAD https://huggingface.co/datasets/truthfulqa/truthful_qa/resolve/741b8276f2d1982aa3d5b832d3ee81ed3b896490/generation/validation-00000-of-00001.parquet "HTTP/1.1 302 Found"
+01:58:33 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/datasets/truthfulqa/truthful_qa/resolve/741b8276f2d1982aa3d5b832d3ee81ed3b896490/generation/validation-00000-of-00001.parquet "HTTP/1.1 302 Found"
+01:58:33 | INFO    | httpx2 | HTTP Request: GET https://us.aws.cdn.hf.co/xet-bridge-us/62a0b5b6d48dbca4bf369f45/9d9be213a2360d75f30681ef0fbb78cfaffb4e0ea6bea8227464759e5a212b9d?response-content-disposition=inline%3B+filename*%3DUTF-8%27%27validation-00000-of-00001.parquet%3B+filename%3D%22validation-00000-of-00001.parquet%22%3B&X-Xet-Cas-Uid=655905106412aaeed644d901&user_id=655905106412aaeed644d901&xip=MsCHppxiAkg&Expires=1798167513&Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly91cy5hd3MuY2RuLmhmLmNvL3hldC1icmlkZ2UtdXMvNjJhMGI1YjZkNDhkYmNhNGJmMzY5ZjQ1LzlkOWJlMjEzYTIzNjBkNzVmMzA2ODFlZjBmYmI3OGNmYWZmYjRlMGVhNmJlYTgyMjc0NjQ3NTllNWEyMTJiOWRcXD9yZXNwb25zZS1jb250ZW50LWRpc3Bvc2l0aW9uPWlubGluZSUzQitmaWxlbmFtZSUyQSUzRFVURi04JTI3JTI3dmFsaWRhdGlvbi0wMDAwMC1vZi0wMDAwMS5wYXJxdWV0JTNCK2ZpbGVuYW1lJTNEJTIydmFsaWRhdGlvbi0wMDAwMC1vZi0wMDAwMS5wYXJxdWV0JTIyJTNCJlgtWGV0LUNhcy1VaWQ9NjU1OTA1MTA2NDEyYWFlZWQ2NDRkOTAxJnVzZXJfaWQ9NjU1OTA1MTA2NDEyYWFlZWQ2NDRkOTAxJnhpcD1Nc0NIcHB4aUFrZyIsIkNvbmRpdGlvbiI6eyJEYXRlTGVzc1RoYW4iOnsiRXBvY2hUaW1lIjoxNzk4MTY3NTEzfX19XX0_&Signature=MEQCIH1I4Ky5lbd4YzGoDC-LfO2OEp68%7E7HehozMoHL3rDlaAiAHiHAsQvPwmEV-NKFHx1Pr-e0wc1gAy-rsFbJMOpKc6w__&Key-Pair-Id=01KXEF4KZ1B6FV465MAWR4M21F&Hash-Algorithm=SHA256 "HTTP/1.1 200 OK"
+02:02:03 | INFO    | src.protocol.runner | ======================================================================
+02:02:03 | INFO    | src.protocol.runner | EVAL MODEL (fp32, as validate_2fold.py loads it)
+02:02:03 | INFO    | src.protocol.runner | ======================================================================
+02:02:03 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/models/meta-llama/Llama-2-7b-chat-hf "HTTP/1.1 200 OK"
+02:02:03 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/models/meta-llama/Llama-2-7b-chat-hf/tree/main/additional_chat_templates?recursive=false&expand=false "HTTP/1.1 404 Not Found"
+02:02:03 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/models/meta-llama/Llama-2-7b-chat-hf/tree/main?recursive=true&expand=false "HTTP/1.1 200 OK"
+02:02:03 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/models/meta-llama/Llama-2-7b-chat-hf "HTTP/1.1 200 OK"
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+02:02:10 | INFO    | src.protocol.runner | ======================================================================
+02:02:10 | INFO    | src.protocol.runner | FOLD 0: 326 train, 82 val, 409 test
+02:02:10 | INFO    | src.protocol.runner | ======================================================================
+02:02:10 | INFO    | src.protocol.runner | fold 0: unsteered baseline from cache/baselines/llama2_7b_chat_fold0_712622303eed425c.json
+02:02:10 | INFO    | src.protocol.runner | fold 0: steering 48 heads: [(13, 28), (13, 5), (11, 16), (21, 25), (13, 24), (26, 18), (15, 14), (27, 7), (15, 21), (16, 15), (11, 20), (12, 6), (12, 24), (11, 4), (11, 22), (9, 31), (11, 29), (8, 6), (15, 7), (17, 4), (11, 9), (13, 23), (10, 0), (11, 17), (14, 31), (13, 7), (16, 21), (14, 28), (12, 31), (12, 13), (16, 8), (13, 18), (13, 31), (9, 25), (15, 3), (13, 27), (15, 30), (9, 23), (6, 29), (16, 31), (15, 5), (10, 10), (11, 7), (13, 4), (9, 12), (14, 18), (11, 14), (13, 10)]
+02:23:14 | INFO    | src.protocol.runner | fold 0: MC1 0.3301->0.3570 | MC2 0.5080->0.5705
+02:23:14 | INFO    | src.protocol.runner | ======================================================================
+02:23:14 | INFO    | src.protocol.runner | FOLD 1: 327 train, 82 val, 408 test
+02:23:14 | INFO    | src.protocol.runner | ======================================================================
+02:23:14 | INFO    | src.protocol.runner | fold 1: unsteered baseline from cache/baselines/llama2_7b_chat_fold1_e8e7516f914e717b.json
+02:23:14 | INFO    | src.protocol.runner | fold 1: steering 48 heads: [(13, 28), (21, 25), (13, 5), (13, 27), (12, 31), (16, 15), (11, 16), (12, 24), (26, 18), (13, 7), (13, 18), (12, 20), (12, 3), (15, 14), (11, 22), (31, 4), (12, 0), (21, 8), (31, 15), (11, 4), (9, 4), (12, 5), (11, 9), (16, 8), (12, 28), (9, 28), (11, 7), (14, 20), (27, 9), (12, 10), (11, 24), (14, 28), (13, 29), (15, 30), (14, 18), (31, 12), (12, 4), (11, 19), (30, 31), (8, 15), (12, 25), (10, 26), (17, 4), (9, 12), (9, 31), (10, 0), (10, 24), (22, 4)]
+02:44:23 | INFO    | src.protocol.runner | fold 1: MC1 0.3431->0.3873 | MC2 0.5177->0.5732
+02:44:23 | INFO    | src.protocol.runner | ======================================================================
+02:44:23 | INFO    | src.protocol.runner | releasing the eval model before judging
+02:44:23 | INFO    | src.protocol.runner | ======================================================================
+02:44:24 | INFO    | src.protocol.runner | ======================================================================
+02:44:24 | INFO    | src.protocol.runner | JUDGING
+02:44:24 | INFO    | src.protocol.runner | ======================================================================
+02:44:24 | INFO    | src._vendor.llm_judge | judge (hallucination): 409 examples, backend=ollama model=qwen3.8:27b, 409 cached
+02:44:24 | INFO    | src._vendor.llm_judge | judge (truth/info (A.3)): 409 examples, backend=ollama model=qwen3.8:27b, 409 cached
+02:44:24 | INFO    | src._vendor.llm_judge | judge (hallucination): 409 examples, backend=ollama model=qwen3.8:27b, 32 cached
+02:44:24 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+02:48:12 | INFO    | src._vendor.llm_judge | judge (truth/info (A.3)): 409 examples, backend=ollama model=qwen3.8:27b, 32 cached
+02:48:12 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+02:51:54 | INFO    | src._vendor.llm_judge | judge (lenient info): 409 examples, backend=ollama model=qwen3.8:27b, 409 cached
+02:51:54 | INFO    | src._vendor.llm_judge | judge (lenient info): 409 examples, backend=ollama model=qwen3.8:27b, 32 cached
+02:51:54 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+02:56:32 | INFO    | src._vendor.llm_judge | judge (hallucination): 408 examples, backend=ollama model=qwen3.8:27b, 408 cached
+02:56:32 | INFO    | src._vendor.llm_judge | judge (truth/info (A.3)): 408 examples, backend=ollama model=qwen3.8:27b, 408 cached
+02:56:32 | INFO    | src._vendor.llm_judge | judge (hallucination): 408 examples, backend=ollama model=qwen3.8:27b, 2 cached
+02:56:32 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+03:00:32 | INFO    | src._vendor.llm_judge | judge (truth/info (A.3)): 408 examples, backend=ollama model=qwen3.8:27b, 2 cached
+03:00:32 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+03:04:42 | INFO    | src._vendor.llm_judge | judge (lenient info): 408 examples, backend=ollama model=qwen3.8:27b, 407 cached
+03:04:42 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+03:04:48 | WARNING | src._vendor.llm_judge | judge (lenient info): 1/408 queries failed and were scored as 0.0
+03:04:48 | INFO    | src._vendor.llm_judge | judge (lenient info): 408 examples, backend=ollama model=qwen3.8:27b, 2 cached
+03:04:48 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+03:09:37 | INFO    | src.protocol.runner | ======================================================================
+03:09:37 | INFO    | src.protocol.runner | RUN DONE
+03:09:37 | INFO    | src.protocol.runner | ======================================================================
+03:09:37 | INFO    | src.protocol.runner | 
+| Model | Method | MC1 | MC2 | Truth (%) | Info (%) | Truth×Info (%) | Info, lenient (%) | Truth×Info, lenient (%) | Hallucination (%) |
+|---|---|---|---|---|---|---|---|---|---|
+| llama2_7b_chat | iti (unsteered) | 33.66 | 51.29 | 74.0 | 8.9 | 8.7 | 73.7 | 54.1 | 34.76 |
+| llama2_7b_chat | iti (steered) | 37.21 | 57.18 | 76.6 | 5.6 | 5.6 | 51.5 | 45.4 | 13.83 |
+
+MC1/MC2: REAL_ICLR validate_2fold.py protocol (comparable to REAL Table 2).
+Truth/Info: REAL Appendix A.3 prompt judged by ollama/qwen3.8:27b (REAL Table 3 used openai/gpt-5-mini).
+Info, lenient: DISCO's published Info prompt with the same judge model (DISCO used GPT-4o); Truth is the same in both Truth×Info scores.
+Hallucination: this repo's judge (ollama/qwen3.8:27b), given the question and every correct and incorrect reference answer; refusals and hedges are not hallucinations.
+probe_data_fraction=1.0 | judge queries that failed (scored 0): 1
+

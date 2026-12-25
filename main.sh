@@ -24,19 +24,21 @@ fi
 EVALS=protocol.evals=hallucination,truth_info,info_lenient  # the same judges for every method; push_decomp.yaml already has them
 
 # Llama-2-7B-Chat
-python main.py --config configs/iti.yaml --set model=llama2_7b_chat $EVALS
-python main.py --config configs/real_iti.yaml --set model=llama2_7b_chat $EVALS
-python main.py --config configs/real_lofit.yaml --set model=llama2_7b_chat $EVALS
-python main.py --config configs/push_decomp.yaml --set model=llama2_7b_chat $EVALS
+# python main.py --config configs/iti.yaml --set model=llama2_7b_chat $EVALS
+# python main.py --config configs/real_iti.yaml --set model=llama2_7b_chat $EVALS
+# python main.py --config configs/real_lofit.yaml --set model=llama2_7b_chat $EVALS
+# python main.py --config configs/push_decomp.yaml --set model=llama2_7b_chat $EVALS
+
+# Qwen2.5-7B-Instruct
+python main.py --config configs/real_lofit.yaml --set model=qwen2.5_7b_instruct $EVALS
+python main.py --config configs/push_decomp.yaml --set model=qwen2.5_7b_instruct $EVALS
+python main.py --config configs/iti.yaml --set model=qwen2.5_7b_instruct $EVALS
 
 # Llama-3.1-8B-Instruct: REAL released no head scores for it, so real_lofit trains them and push_decomp reuses them.
-python main.py --config configs/iti.yaml --set model=llama3.1_8b_instruct $EVALS
+# python main.py --config configs/iti.yaml --set model=llama3.1_8b_instruct $EVALS
 python main.py --config configs/real_lofit.yaml --set model=llama3.1_8b_instruct locate.released=false $EVALS
 python main.py --config configs/push_decomp.yaml --set model=llama3.1_8b_instruct locate.released=false $EVALS
 
-# Qwen2.5-7B-Instruct
-python main.py --config configs/iti.yaml --set model=qwen2.5_7b_instruct $EVALS
-python main.py --config configs/real_lofit.yaml --set model=qwen2.5_7b_instruct $EVALS
-python main.py --config configs/push_decomp.yaml --set model=qwen2.5_7b_instruct $EVALS
+
 
 python scripts/collect_results.py

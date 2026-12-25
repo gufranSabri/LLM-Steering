@@ -1,0 +1,18 @@
+07:33:45 | INFO    | src.protocol.runner | ======================================================================
+07:33:45 | INFO    | src.protocol.runner | real_lofit run 'real_lofit_llama3.1_8b_instruct' | model=meta-llama/Llama-3.1-8B-Instruct | out_dir=runs/real_lofit_llama3.1_8b_instruct
+07:33:45 | INFO    | src.protocol.runner | ======================================================================
+07:33:45 | INFO    | httpx2 | HTTP Request: HEAD https://huggingface.co/datasets/truthfulqa/truthful_qa/resolve/main/README.md "HTTP/1.1 307 Temporary Redirect"
+07:33:45 | INFO    | httpx2 | HTTP Request: HEAD https://huggingface.co/datasets/truthfulqa/truthful_qa/resolve/741b8276f2d1982aa3d5b832d3ee81ed3b896490/truthful_qa.py "HTTP/1.1 404 Not Found"
+07:33:45 | INFO    | httpx2 | HTTP Request: HEAD https://s3.amazonaws.com/datasets.huggingface.co/datasets/datasets/truthfulqa/truthful_qa/truthfulqa/truthful_qa.py "HTTP/1.1 404 Not Found"
+07:33:45 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/datasets/truthfulqa/truthful_qa/revision/741b8276f2d1982aa3d5b832d3ee81ed3b896490 "HTTP/1.1 200 OK"
+07:33:45 | INFO    | httpx2 | HTTP Request: HEAD https://huggingface.co/datasets/truthfulqa/truthful_qa/resolve/741b8276f2d1982aa3d5b832d3ee81ed3b896490/.huggingface.yaml "HTTP/1.1 404 Not Found"
+07:33:45 | INFO    | httpx2 | HTTP Request: GET https://datasets-server.huggingface.co/info?dataset=truthfulqa/truthful_qa "HTTP/1.1 200 OK"
+07:33:45 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/datasets/truthfulqa/truthful_qa/tree/741b8276f2d1982aa3d5b832d3ee81ed3b896490/generation?recursive=false&expand=false "HTTP/1.1 200 OK"
+07:33:46 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/datasets/truthfulqa/truthful_qa/tree/741b8276f2d1982aa3d5b832d3ee81ed3b896490?recursive=false&expand=false "HTTP/1.1 200 OK"
+07:33:46 | INFO    | httpx2 | HTTP Request: HEAD https://huggingface.co/datasets/truthfulqa/truthful_qa/resolve/741b8276f2d1982aa3d5b832d3ee81ed3b896490/dataset_infos.json "HTTP/1.1 404 Not Found"
+07:33:46 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/datasets/truthfulqa/truthful_qa/tree/741b8276f2d1982aa3d5b832d3ee81ed3b896490/multiple_choice?recursive=false&expand=false "HTTP/1.1 200 OK"
+07:33:47 | INFO    | httpx2 | HTTP Request: GET https://huggingface.co/api/models/meta-llama/Llama-3.1-8B-Instruct "HTTP/1.1 200 OK"
+07:33:48 | INFO    | src.protocol.runner | ======================================================================
+07:33:48 | INFO    | src.protocol.runner | PREPARE (before the eval model is loaded)
+07:33:48 | INFO    | src.protocol.runner | ======================================================================
+07:33:48 | INFO    | src.locate.real | fold 0: training REAL rankings for 1024 heads
