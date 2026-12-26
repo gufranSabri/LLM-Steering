@@ -16,7 +16,9 @@ Truth×Info (lenient, %) on all 817 TruthfulQA questions, both methods trained i
 - **On Qwen, the info push is what makes it win.** The truth push alone (3×) gets 54.5, the same as `real_lofit`.
 - **It wins against `real_lofit`'s better prompt too:** 73.3 vs 67.2 on Llama-2 (p = 0.0004), and 52.8 is already its better one on Qwen.
 - **The win depends on the training prompt.** In LoFiT's own prompt, push_decomp still wins on Llama-2, but on Qwen it only ties once "no comment" answers count as failures. So the evaluation prompt is the one to use, and the paper should say so.
-- **Not tested:** whether the truth push is needed (info-only was never finished), and other training seeds.
+- **The two pushes seem to do different jobs.** On Qwen, truth-only (3×) already has the full MC gain (65.4 / 80.4, against 64.3 / 80.4 for both), while Truth×Info needs the info push (54.5 against 84.2).
+- **Info-only has only had a small test** (164 Llama-2 questions, without its reverse): Truth×Info 65.2, MC1 34.8, MC2 50.4, so MC stays near the unsteered model (29.3 / 47.3). Both pushes got 73.8, 64.6 and 79.7. See [push_decomp.md](push_decomp.md#164-validation-questions).
+- **Not tested:** info-only on all questions, truth-only on Llama-2 in the evaluation prompt, and other training seeds.
 
 **The first attempt at 1× keeps Truth×Info but not the MC gain** (both pushes added in one model, no reverse, evaluation prompt):
 
@@ -25,6 +27,8 @@ Truth×Info (lenient, %) on all 817 TruthfulQA questions, both methods trained i
 | real_lofit (1×) | 62.2 | 58.8 | 75.9 | 52.8 | 55.2 | 73.2 |
 | push_decomp (5×) | 73.3 | **65.7** | **80.7** | 84.2 | **64.3** | **80.4** |
 | push_decomp (1×) | 72.3 | 55.2 | 73.4 | **85.8** | 57.2 | 74.7 |
+
+So Truth×Info survives at 1×, and what the extra model runs mainly buy is MC. **Check MC first on any cheaper version.**
 
 **Decided by the user (2026-12-26): the 5× version stays the main method**, because the paper needs to beat real_lofit on both Truth×Info and MC. **Next:** cut its compute without losing either. The user has ideas for this and will bring them up; don't propose any until asked.
 
@@ -52,7 +56,7 @@ The user's own words are in quotes.
 - Short, plain answers. Too many options at once are confusing: recommend one thing.
 - 22 planned experiments was "a bit much". Propose few runs, and say what each one decides.
 - The user picks the experiments and starts them in a `screen`. Give one ready-to-paste command.
-- Commit and push only when asked.
+- Commit and push only when asked. Commit on `main`; don't create branches without asking.
 
 ## The methods
 
@@ -266,8 +270,9 @@ Older runs moved from `runs/` to `runs/old/`, so links to `runs/…` in the olde
    mkdir -p cache && cp -rn confirmation/cache/. cache/
    ```
    `cache/` itself is ignored by git, so `confirmation/cache/` holds a copy (4.5 MB): trained pushes, generated explanations, unsteered answers and judge verdicts.
-4. **Once the downloads are done,** run `export HF_HUB_OFFLINE=1`. Hugging Face rate limits crashed a run without it. `confirmation.sh` sets this itself, but the `main.py` commands above don't.
-5. **Check:** `python -m pytest -q tests`, then `python scripts/verdict.py`, which should print the tables above.
+4. **Load each model once online before going offline.** transformers also downloads three small GPU add-ons (`kernels-community/rotary`, `activation` and `liger-kernels`) the first time a model is loaded. Downloading the model files alone is not enough: the first 1× run crashed on this. So start the first run on a new machine without `HF_HUB_OFFLINE`, or load the model once first. Some tests also download tiny models, so run them online too.
+5. **Once the downloads are done,** run `export HF_HUB_OFFLINE=1`. Hugging Face rate limits crashed a run without it. `confirmation.sh` sets this itself, but the `main.py` commands above don't.
+6. **Check:** `python -m pytest -q tests`, then `python scripts/verdict.py`, which should print the tables above.
 
 The old machine had one A40 with 46 GB. Training used up to about 33 GB in fp32. The judge server starts by itself when a run needs it.
 
