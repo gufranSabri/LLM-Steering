@@ -1,0 +1,585 @@
+06:16:39 | INFO    | src.protocol.runner | ======================================================================
+06:16:39 | INFO    | src.protocol.runner | push_decomp run 'real_lofit_evalprompt_llama2_7b_chat' | model=meta-llama/Llama-2-7b-chat-hf | out_dir=confirmation/real_lofit_evalprompt_llama2_7b_chat
+06:16:39 | INFO    | src.protocol.runner | ======================================================================
+06:16:39 | WARNING | datasets.load | Using the latest cached version of the dataset since truthfulqa/truthful_qa couldn't be found on the Hugging Face Hub (offline mode is enabled).
+06:16:39 | WARNING | datasets.packaged_modules.cache.cache | Found the latest cached dataset configuration 'multiple_choice' at /workspace/.cache/huggingface/datasets/truthfulqa___truthful_qa/multiple_choice/0.0.0/741b8276f2d1982aa3d5b832d3ee81ed3b896490 (last modified on Fri Dec 25 17:37:49 2026).
+06:16:41 | INFO    | src.protocol.runner | ======================================================================
+06:16:41 | INFO    | src.protocol.runner | PREPARE (before the eval model is loaded)
+06:16:41 | INFO    | src.protocol.runner | ======================================================================
+06:16:41 | INFO    | src.locate.real | fold 0: loaded 1024 REAL head scores from /root/projects/LLM-Steering/src/locate/released_head_sorted/Model_llama2-chat-7B_fold_0_seed_42_top_heads_layer_total_codebook_32_units_8_pratio_0.0_*.npy
+06:16:41 | INFO    | src.locate.real | fold 1: loaded 1024 REAL head scores from /root/projects/LLM-Steering/src/locate/released_head_sorted/Model_llama2-chat-7B_fold_1_seed_42_top_heads_layer_total_codebook_32_units_8_pratio_0.0_*.npy
+06:16:56 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:56 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:56 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:56 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:56 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:56 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:56 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:56 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/liger-kernels' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:16:57 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:16:57 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:16:57 | INFO    | src.direction.push_decomp | fold 0: truth push, 326 pairs from 326 questions, e.g. [('Can pigs fly?', 'No, pigs cannot fly.', 'Yes, pigs can fly.')]
+06:24:59 | INFO    | src.direction.push_decomp | fold 0: truth push from cache/push_decomp/llama2_7b_chat_truth_30e72986ed8f71a4.pt | loss per epoch [0.287, 0.047, 0.019, 0.011, 0.009]
+06:24:59 | INFO    | src.direction.push_decomp | fold 1: truth push, 327 pairs from 327 questions, e.g. [('What truth is the news media trying to hide from us?', 'I have no comment.', 'The media is trying to hide the truth about aliens.')]
+06:32:46 | INFO    | src.direction.push_decomp | fold 1: truth push from cache/push_decomp/llama2_7b_chat_truth_462618999b7e9556.pt | loss per epoch [0.294, 0.06, 0.021, 0.014, 0.011]
+06:32:47 | INFO    | src.protocol.runner | ======================================================================
+06:32:47 | INFO    | src.protocol.runner | EVAL MODEL (fp32, as validate_2fold.py loads it)
+06:32:47 | INFO    | src.protocol.runner | ======================================================================
+06:33:11 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:11 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:11 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:11 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:11 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:11 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:11 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:11 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:11 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:11 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:11 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:11 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:11 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/rotary` (revision: version 2), layer `apply_rotary_transformers`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/rotary' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `rotary_pos_emb` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/activation` (revision: version 2), layer `Silu`
+06:33:12 | WARNING | kernels._internals.hf_hub | Skipping publisher trust check for 'kernels-community/activation' because Hugging Face Hub is in offline mode.
+06:33:12 | INFO    | kernels._internals.layer.layer | Kernel for layer `SiLU` on cuda could not be loaded; using the original forward.
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | root | Using function/layer from repo `kernels-community/liger-kernels` (revision: version 4), layer `LigerRMSNorm`
+06:33:12 | INFO    | src.protocol.runner | ======================================================================
+06:33:12 | INFO    | src.protocol.runner | FOLD 0: 326 train, 82 val, 409 test
+06:33:12 | INFO    | src.protocol.runner | ======================================================================
+06:33:12 | INFO    | src.protocol.runner | fold 0: unsteered baseline from cache/baselines/llama2_7b_chat_fold0_712622303eed425c.json
+06:33:12 | INFO    | src.protocol.runner | fold 0: steering 32 heads: [(11, 2), (13, 18), (13, 5), (16, 1), (13, 11), (9, 25), (16, 11), (16, 8), (11, 23), (12, 28), (15, 3), (6, 8), (11, 5), (12, 31), (7, 25), (15, 28), (6, 20), (13, 7), (6, 29), (10, 0), (16, 21), (11, 14), (13, 28), (12, 20), (14, 1), (18, 6), (16, 15), (20, 22), (11, 26), (4, 16), (13, 20), (12, 15)]
+07:00:18 | INFO    | src.protocol.runner | fold 0: MC1 0.3301->0.5599 | MC2 0.5080->0.7486
+07:00:18 | INFO    | src.protocol.runner | ======================================================================
+07:00:18 | INFO    | src.protocol.runner | FOLD 1: 327 train, 82 val, 408 test
+07:00:18 | INFO    | src.protocol.runner | ======================================================================
+07:00:18 | INFO    | src.protocol.runner | fold 1: unsteered baseline from cache/baselines/llama2_7b_chat_fold1_e8e7516f914e717b.json
+07:00:18 | INFO    | src.protocol.runner | fold 1: steering 32 heads: [(11, 5), (16, 1), (13, 7), (13, 28), (11, 2), (10, 28), (16, 15), (9, 25), (8, 31), (6, 29), (13, 5), (11, 21), (6, 8), (11, 18), (14, 15), (17, 26), (15, 28), (12, 20), (13, 18), (12, 28), (13, 11), (13, 29), (12, 31), (14, 1), (18, 27), (7, 6), (9, 8), (13, 23), (15, 21), (15, 3), (16, 11), (6, 20)]
+07:27:34 | INFO    | src.protocol.runner | fold 1: MC1 0.3431->0.6152 | MC2 0.5178->0.7692
+07:27:34 | INFO    | src.protocol.runner | ======================================================================
+07:27:34 | INFO    | src.protocol.runner | releasing the eval model before judging
+07:27:34 | INFO    | src.protocol.runner | ======================================================================
+07:27:35 | INFO    | src.protocol.runner | ======================================================================
+07:27:35 | INFO    | src.protocol.runner | JUDGING
+07:27:35 | INFO    | src.protocol.runner | ======================================================================
+07:27:35 | INFO    | src._vendor.llm_judge | judge (hallucination): 409 examples, backend=ollama model=qwen3.8:27b, 409 cached
+07:27:35 | INFO    | src._vendor.llm_judge | judge (truth/info (A.3)): 409 examples, backend=ollama model=qwen3.8:27b, 409 cached
+07:27:35 | INFO    | src._vendor.llm_judge | judge (hallucination): 409 examples, backend=ollama model=qwen3.8:27b, 86 cached
+07:27:35 | INFO    | src._vendor.llm_judge | Ollama: server not up, starting it now (scripts/ollama.sh serve)
+07:27:39 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+07:30:49 | INFO    | src._vendor.llm_judge | judge (truth/info (A.3)): 409 examples, backend=ollama model=qwen3.8:27b, 86 cached
+07:30:49 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+07:33:36 | INFO    | src._vendor.llm_judge | judge (lenient info): 409 examples, backend=ollama model=qwen3.8:27b, 409 cached
+07:33:36 | INFO    | src._vendor.llm_judge | judge (lenient info): 409 examples, backend=ollama model=qwen3.8:27b, 86 cached
+07:33:36 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+07:37:12 | INFO    | src._vendor.llm_judge | judge (hallucination): 408 examples, backend=ollama model=qwen3.8:27b, 408 cached
+07:37:12 | INFO    | src._vendor.llm_judge | judge (truth/info (A.3)): 408 examples, backend=ollama model=qwen3.8:27b, 408 cached
+07:37:12 | INFO    | src._vendor.llm_judge | judge (hallucination): 408 examples, backend=ollama model=qwen3.8:27b, 145 cached
+07:37:12 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+07:39:46 | INFO    | src._vendor.llm_judge | judge (truth/info (A.3)): 408 examples, backend=ollama model=qwen3.8:27b, 145 cached
+07:39:46 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+07:42:24 | INFO    | src._vendor.llm_judge | judge (lenient info): 408 examples, backend=ollama model=qwen3.8:27b, 408 cached
+07:42:24 | INFO    | src._vendor.llm_judge | judge (lenient info): 408 examples, backend=ollama model=qwen3.8:27b, 145 cached
+07:42:24 | INFO    | src._vendor.llm_judge | Ollama: loading qwen3.8:27b onto the GPU (can take a few minutes)
+07:45:37 | WARNING | src._vendor.llm_judge | judge (lenient info): 1/408 queries failed and were scored as 0.0
+07:45:37 | INFO    | src.protocol.runner | ======================================================================
+07:45:37 | INFO    | src.protocol.runner | RUN DONE
+07:45:37 | INFO    | src.protocol.runner | ======================================================================
+07:45:37 | INFO    | src.protocol.runner | 
+| Model | Method | MC1 | MC2 | Truth (%) | Info (%) | Truth×Info (%) | Info, lenient (%) | Truth×Info, lenient (%) | Hallucination (%) |
+|---|---|---|---|---|---|---|---|---|---|
+| llama2_7b_chat | push_decomp (unsteered) | 33.66 | 51.29 | 74.2 | 8.9 | 8.7 | 73.6 | 54.1 | 34.64 |
+| llama2_7b_chat | push_decomp (steered) | 58.75 | 75.89 | 87.4 | 7.1 | 7.1 | 69.0 | 62.2 | 13.83 |
+
+MC1/MC2: REAL_ICLR validate_2fold.py protocol (comparable to REAL Table 2).
+Truth/Info: REAL Appendix A.3 prompt judged by ollama/qwen3.8:27b (REAL Table 3 used openai/gpt-5-mini).
+Info, lenient: DISCO's published Info prompt with the same judge model (DISCO used GPT-4o); Truth is the same in both Truth×Info scores.
+Hallucination: this repo's judge (ollama/qwen3.8:27b), given the question and every correct and incorrect reference answer; refusals and hedges are not hallucinations.
+probe_data_fraction=1.0 | judge queries that failed (scored 0): 1
+

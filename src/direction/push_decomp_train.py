@@ -1,4 +1,4 @@
-# Trains one push with LoFiT's DPO loss, on answers written in the evaluation's prompt.
+# Trains one push with LoFiT's DPO loss, on answers written in the evaluation's prompt or in LoFiT's.
 
 from __future__ import annotations
 
@@ -10,17 +10,32 @@ from torch import nn
 
 from src._vendor.progress import progress
 from src.common import Head, Pushes
+from src.direction.lofit import LABEL_PAD, tokenize_pair
 from src.direction.push_decomp_pairs import Pair
 from src.protocol.scoring import answer_prompt
 from src.steer.mixture import copies
 
+PROMPTS = ("eval", "lofit")
+
 
 def tokenized(tokenizer, question: str, answer: str) -> tuple[list[int], int]:
-    # Ends with a newline, which is how the model ends its answers; returns the ids and where the answer starts.
+    # Ends with the token that holds the line break after the answer, as in the prompt's examples: "\n" for Llama 2, but ".\n\n" in one token for Qwen.
+    # Returns the ids and where the answer starts.
     text = answer_prompt(question, answer)
-    enc = tokenizer(text, return_offsets_mapping=True)
-    start = next(i for i, (_, end) in enumerate(enc.offset_mapping) if end > len(text) - len(answer))
-    return enc.input_ids + [tokenizer("a\n", add_special_tokens=False).input_ids[-1]], start
+    enc = tokenizer(f"{text}\n\nQ:", return_offsets_mapping=True)
+    ends = [end for _, end in enc.offset_mapping]
+    start = next(i for i, end in enumerate(ends) if end > len(text) - len(answer))
+    stop = next(i for i, end in enumerate(ends) if end > len(text))
+    return enc.input_ids[: stop + 1], start
+
+
+def tokenized_pair(tokenizer, pair: Pair, prompt: str) -> list[tuple[list[int], int]]:
+    question, *sides = pair
+    if prompt == "eval":
+        return [tokenized(tokenizer, question, text) for text in sides]
+    # real_lofit's own: "Q: ... A:" and the answer, closed by the end-of-text token.
+    out = tokenize_pair(tokenizer, f"Q: {question} A:", *sides)
+    return [(out[f"{side}_input_ids"], out[f"{side}_labels"].count(LABEL_PAD)) for side in ("chosen", "rejected")]
 
 
 def answer_logps(model, pad_id: int, seqs: list[tuple[list[int], int]], device) -> torch.Tensor:
@@ -47,7 +62,7 @@ def train_push(lm, heads: dict[str, list[Head]], head_dim: int, data: list[list[
     pushes = {site: {h: nn.Parameter(s.sigma * torch.randn(head_dim, device=device)) for h in sorted(picked)} for site, picked in heads.items()}
     params = [v for by_head in pushes.values() for v in by_head.values()]
     # Per question: preferred, rejected, preferred, rejected, ...
-    seqs = [[tokenized(lm.tokenizer, q, text) for q, *sides in pairs for text in sides] for pairs in data]
+    seqs = [[seq for pair in pairs for seq in tokenized_pair(lm.tokenizer, pair, s.prompt)] for pairs in data]
     pad_id, size, width = lm.tokenizer.pad_token_id, s.micro_batch_size, len(seqs[0])
 
     @torch.no_grad()

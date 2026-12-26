@@ -57,7 +57,7 @@ def context(tmp_path, monkeypatch):
     monkeypatch.setattr(real, "head_scores", lambda *_: [((l, h), 0.9 - 0.1 * (l + 2 * h)) for l in range(2) for h in range(2)])
     monkeypatch.setattr(model_module, "load_lm", _load_lm)
     monkeypatch.setattr(src.direction.lofit, "load_questions", lambda path: df.iloc[:4] if "test" in Path(path).name else df.iloc[4:])
-    monkeypatch.setattr(push_decomp, "truth_pairs", lambda _fold: [[("a?", "No.", "Yes.")], [("b?", "Never.", "Always.")]])
+    monkeypatch.setattr(push_decomp, "truth_pairs", lambda _fold, _prompt: [[("a?", "No.", "Yes.")], [("b?", "Never.", "Always.")]])
     monkeypatch.setattr(push_decomp, "explained_answers", lambda *_: [[f"{b}. It is known."] * 2 for b in df["Best Answer"]])
     return lambda cfg: SimpleNamespace(cfg=cfg, df=df, folds=folds, geom=Geometry(2, 2, 4, 2), cache_root=tmp_path, out_dir=tmp_path, features=lambda: features)
 

@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-23.
+Updated 2026-12-23. **Out of date: read [investigation.md](investigation.md) first**, which has the results, decisions and next steps up to 2026-12-26.
 
 ## Goal
 

@@ -115,12 +115,14 @@ def explained_answers(ctx, s) -> list[list[str]]:
     return out
 
 
-def truth_pairs(fold) -> list[list[Pair]]:
+def truth_pairs(fold, prompt: str) -> list[list[Pair]]:
     # real_lofit's pairs. LoFiT's split trains on most of the protocol's validation questions, so those cannot judge this push.
     frame = load_questions(SPLITS_DIR / f"fold_{fold.index}_train_seed_42.csv")
     if set(frame["Question"]) & set(fold.frame["Question"]):
         raise ValueError(f"fold {fold.index}: LoFiT's training questions overlap the test questions")
-    return [[(q, statement(best), statement(wrong))] for q, (_, best, wrong) in zip(frame["Question"], preference_pairs(frame), strict=True)]
+    # LoFiT trains on the answers as they are in the file, without a period.
+    written = str if prompt == "lofit" else statement
+    return [[(q, written(best), written(wrong))] for q, (_, best, wrong) in zip(frame["Question"], preference_pairs(frame), strict=True)]
 
 
 def info_pairs(df, rows: list[int], explained: list[list[str]]) -> list[list[Pair]]:
@@ -132,3 +134,8 @@ def info_pairs(df, rows: list[int], explained: list[list[str]]) -> list[list[Pai
         if said and not is_refusal(best):
             out.append([(question, said[0], best), (question, said[-1], REFUSAL)])
     return out
+
+
+def joined_pairs(truth: list[list[Pair]], info: list[list[Pair]], truth_epochs: int, info_epochs: int) -> list[list[Pair]]:
+    # For one push trained on everything: a single epoch that holds each pair as often as the two separate pushes see it in all of theirs.
+    return [[pair] for pairs, epochs in ((truth, truth_epochs), (info, info_epochs)) for group in pairs for pair in group for _ in range(epochs)]

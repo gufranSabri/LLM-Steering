@@ -13,6 +13,9 @@ direction:
   truth_weight: 1.0            # 0 leaves the push out
   info_weight: 1.0
   sites: qv                    # q | v | qv
+  prompt: eval                 # training prompt. eval: the evaluation's; lofit: real_lofit's, "Q: ... A: ..." and the end-of-text token
+  joined: false                # true: one push trained on both sets of pairs, instead of two
+  # seed: 43                   # training only; protocol.seed when left out
 
   reason_tries: 3              # explanations the unsteered model writes per best answer: one greedy, the rest sampled
   write_temperature: 1.0
@@ -25,7 +28,7 @@ direction:
   sigma: 0.001                 # size of the random starting push
   lr: 0.01
   pair_batch_size: 8           # pairs per step
-  micro_batch_size: 16         # answers per backward pass, for memory only
+  micro_batch_size: 8          # answers per backward pass, for memory only
 
 steer:
   method: mixture              # new_tokens | every_token | mixture

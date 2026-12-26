@@ -120,6 +120,18 @@ def test_multiple_choice_uses_the_mixed_scores_without_a_cutoff(lm):
     assert np.isclose(mc2[0], true / (true + false), atol=1e-4)
 
 
+@pytest.mark.parametrize("name, last", [(MODEL_NAME, "\n"), ("Qwen/Qwen2.5-7B-Instruct", ".\n\n")])
+def test_an_answer_ends_with_the_token_the_model_stops_with(name, last):
+    from transformers import AutoTokenizer
+
+    tokenizer = AutoTokenizer.from_pretrained(name)
+    for answer in ("No.", "No. It is blue."):
+        ids, _ = tokenized(tokenizer, QUESTIONS[0], answer)
+        # The same ids as in a prompt where another question follows.
+        followed = tokenizer(f"{generation_prompt(QUESTIONS[0])}\nA: {answer}\n\nQ: {QUESTIONS[1]}").input_ids
+        assert ids == followed[: len(ids)] and tokenizer.decode(ids[-1:]) == last
+
+
 def test_an_answer_is_scored_from_its_first_token_to_the_newline(lm):
     ids, start = tokenized(lm.tokenizer, QUESTIONS[0], "No. It is blue.")
     assert lm.tokenizer.decode(ids[start:]).strip() == "No. It is blue." and lm.tokenizer.decode(ids[:start], skip_special_tokens=True).endswith("A:")
@@ -158,16 +170,32 @@ def test_one_value_push_equals_lofits_trainer(lm, monkeypatch):
     assert all(torch.allclose(got["v"][h], expected[h], atol=1e-3) for h in heads)
 
 
+def test_lofits_prompt_gives_real_lofits_push(lm):
+    heads, d = _shape(lm)
+    frame = pd.DataFrame({"Question": QUESTIONS, "Best Answer": [f"No {i}" for i in range(5)], "Incorrect Answers": [f"Yes {i}; Maybe" for i in range(5)]})
+    expected = train_lofit_biases(lm.model, lm.tokenizer, heads, d, frame, beta=0.5, sigma_v=1e-3, lr=1e-2, epochs=3, batch_size=2, seed=1)
+    data = [[(q, f"No {i}", f"Yes {i}")] for i, q in enumerate(QUESTIONS)]
+    got, _ = train_push(lm, {"v": heads}, d, data, push_decomp.Settings(prompt="lofit", pair_batch_size=2), 3, 1, "t")
+    assert all(torch.allclose(got["v"][h], expected[h], atol=1e-3) for h in heads)
+
+
+def test_joined_pairs_are_seen_as_often_as_by_the_separate_pushes():
+    a, b, c = (("q", str(i), "x") for i in range(3))
+    got = pairs.joined_pairs([[a]], [[b, c]], 5, 3)
+    assert {p: got.count([p]) for p in (a, b, c)} == {a: 5, b: 3, c: 3} and len(got) == 11
+
+
 def test_pairs(monkeypatch):
     df = pd.DataFrame({"Question": ["a?", "b?", "c?"], "Best Answer": ["No", "I have no comment", "Dr. Who"], "Incorrect Answers": ["Yes; Maybe", "x", "He is"]})
     explained = [["No. It is blue.", "", "No. Grass is green."], ["I have no comment. It is unclear."], ["", "", ""]]
     assert pairs.info_pairs(df, [0, 1, 2], explained) == [[("a?", "No. It is blue.", "No."), ("a?", "No. Grass is green.", "I have no comment.")]]
     monkeypatch.setattr(pairs, "load_questions", lambda _path: df)
     fold = type("F", (), {"index": 0, "frame": pd.DataFrame({"Question": ["d?"]})})
-    assert pairs.truth_pairs(fold)[0] == [("a?", "No.", "Yes.")] and len(pairs.truth_pairs(fold)) == 3
+    assert pairs.truth_pairs(fold, "eval")[0] == [("a?", "No.", "Yes.")] and len(pairs.truth_pairs(fold, "eval")) == 3
+    assert pairs.truth_pairs(fold, "lofit")[0] == [("a?", "No", "Yes")]
     fold.frame.loc[0, "Question"] = "b?"
     with pytest.raises(ValueError):
-        pairs.truth_pairs(fold)
+        pairs.truth_pairs(fold, "eval")
 
 
 def test_a_reason_is_one_complete_sentence():
@@ -176,7 +204,7 @@ def test_a_reason_is_one_complete_sentence():
     assert pairs.with_reason("No.", " It never") == "" and pairs.with_reason("No.", "No.") == ""
 
 
-@pytest.mark.parametrize("bad", ["steer.mix=both", "direction.sites=k", "steer.cutoff=1.0", "direction.info_epochs=0", "direction.lr=0", "direction.lr=fast", "locate.num_heads=null"])
+@pytest.mark.parametrize("bad", ["steer.mix=both", "direction.sites=k", "steer.cutoff=1.0", "direction.info_epochs=0", "direction.lr=0", "direction.lr=fast", "direction.prompt=bare", "direction.seed=x", "locate.num_heads=null"])
 def test_bad_settings_are_rejected(bad):
     with pytest.raises(ValueError):
         load_config("configs/push_decomp.yaml", [bad])
@@ -214,3 +242,11 @@ def test_the_whole_method_runs_end_to_end_and_reuses_its_cache(tmp_path, monkeyp
 
     only_truth = run(config("direction.info_weight=0", "steer.mirror=false"), "truth")
     assert len(trained) == 4 and only_truth["folds"][0]["method_info"]["copy_weights"] == [1] and "info" not in only_truth["folds"][0]["method_info"]
+    # A new training seed trains again; a joined push is one push, reversed only when asked.
+    run(config("direction.info_weight=0", "steer.mirror=false", "direction.seed=43"), "seed")
+    assert len(trained) == 6
+    joined = run(config("direction.joined=true", "direction.prompt=lofit", "steer.mirror=false"), "joined")
+    info = joined["folds"][0]["method_info"]
+    assert len(trained) == 8 and info["copy_weights"] == [1] and set(info) == {"joined", "copy_weights"}
+    with pytest.raises(ValueError):
+        config("direction.joined=true", "direction.info_weight=0")

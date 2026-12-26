@@ -77,11 +77,11 @@ def _ollama_post(path: str, body: dict, timeout: float) -> dict:
         return json.loads(resp.read())
 
 
-def _ollama_chat(model_name: str, messages: list[dict]) -> str:
+def _ollama_chat(model_name: str, messages: list[dict], timeout: float = REQUEST_TIMEOUT) -> str:
     out = _ollama_post("/api/chat", {
         "model": model_name, "messages": messages, "stream": False, "think": False, "keep_alive": "60m",
         "options": {"temperature": 0, "num_predict": 16, "num_ctx": OLLAMA_NUM_CTX},
-    }, REQUEST_TIMEOUT)
+    }, timeout)
     return out["message"]["content"] or ""
 
 
@@ -103,6 +103,8 @@ def _ollama_ready(model_name: str) -> None:
         raise RuntimeError(f"{model_name} is not pulled on {host} (has {sorted(names)}); run `bash scripts/ollama.sh pull {model_name}`")
     log.info("Ollama: loading %s onto the GPU (can take a few minutes)", model_name)
     _ollama_post("/api/generate", {"model": model_name, "keep_alive": "60m", "options": {"num_ctx": OLLAMA_NUM_CTX}}, OLLAMA_LOAD_TIMEOUT)
+    # The first answer after loading can take over a minute, longer than a judge query may wait, and a query that fails is scored 0.
+    _ollama_chat(model_name, [{"role": "user", "content": "Reply with the single digit 1."}], OLLAMA_LOAD_TIMEOUT)
 
 
 def _cache_model(backend: str, model_name: str) -> str:

@@ -13,6 +13,7 @@ direction:
   lr: 0.01
   epochs: 5
   batch_size: 8
+  # seed: 43                   # training only; protocol.seed when left out
 
 steer:
   method: every_token          # new_tokens | every_token | mixture

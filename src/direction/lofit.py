@@ -34,6 +34,7 @@ class Settings:
     lr: float = 1e-2
     epochs: int = 5
     batch_size: int = 8
+    seed: int | None = None  # protocol.seed when left out
 
     def validate(self) -> None:
         for name in ("beta", "lr"):
@@ -213,7 +214,7 @@ def compute(ctx, picked: list[Ranking], settings: Settings) -> list[Direction]:
             biases = train_lofit_biases(
                 lm.model, lm.tokenizer, heads, ctx.geom.head_dim, load_questions(SPLITS_DIR / f"fold_{fold.index}_train_seed_42.csv"),
                 beta=settings.beta, sigma_v=settings.sigma, lr=settings.lr, epochs=settings.epochs, batch_size=settings.batch_size,
-                seed=ctx.cfg.protocol.seed,
+                seed=ctx.cfg.protocol.seed if settings.seed is None else settings.seed,
             )
             out.append(Direction(heads, [({"o": {h: biases[h].cpu() for h in heads}}, 1.0)], {"bias_norms": [float(biases[h].norm()) for h in heads]}))
     return out

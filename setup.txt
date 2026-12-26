@@ -1,0 +1,30 @@
+ONE TIME (already done on this machine on 2026-12-25; here for a new one, where .env must hold HF_TOKEN=...)
+
+cd /root/projects/LLM-Steering
+python3 -m venv --system-site-packages .venv
+source .venv/bin/activate
+bash scripts/install.sh --ollama
+set -a && source .env && set +a && export HF_HUB_DISABLE_XET=1
+hf download meta-llama/Llama-2-7b-chat-hf --exclude "*.bin"
+hf download Qwen/Qwen2.5-7B-Instruct
+python -c "from datasets import load_dataset; load_dataset('truthfulqa/truthful_qa', 'multiple_choice')"
+
+
+EVERY NEW TERMINAL
+
+cd /root/projects/LLM-Steering && source .venv/bin/activate && set -a && source .env && set +a && export HF_HUB_DISABLE_XET=1 PYTHONDONTWRITEBYTECODE=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+
+
+START ALL THE EXPERIMENTS (keeps running when the terminal closes)
+
+mkdir -p confirmation && nohup bash confirmation.sh > confirmation/all.log 2>&1 &
+
+(or inside screen:  bash confirmation.sh 2>&1 | tee -a confirmation.log)
+
+WATCH IT
+
+tail -f confirmation/all.log
+
+VERDICT SO FAR
+
+python scripts/verdict.py

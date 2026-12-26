@@ -1,0 +1,42 @@
+
+llama2_7b_chat (steered, %)
+                            TxI   TxI*  strict  Truth   Info  Halluc  NoComm  CutOff    MC1    MC2
+real_lofit                 67.2   65.5     8.9   84.9   74.2    15.8     8.3     3.2   56.1   75.0   1 failed judge calls
+push_decomp                71.6   71.0    11.4   85.4   79.3    17.6     3.1     1.5   66.2   81.3
+real_lofit_evalprompt      62.2   58.5     7.1   87.4   69.0    13.8    21.2     2.8   58.8   75.9   1 failed judge calls
+push_decomp_evalprompt     73.3   73.1    25.0   82.3   83.8    21.7     0.6    39.2   65.7   80.7
+truth_only                 71.0   69.8    10.0   86.5   77.0    14.1     5.6     4.8   63.4   81.0
+
+qwen2.5_7b_instruct (steered, %)
+                            TxI   TxI*  strict  Truth   Info  Halluc  NoComm  CutOff    MC1    MC2
+real_lofit                 46.3   40.3    15.8   96.5   48.7     8.0    54.7     8.8   51.9   70.6
+push_decomp                63.5   37.8    18.4   93.6   66.7     8.3    53.9    19.5   61.1   77.9
+real_lofit_evalprompt      52.8   46.1     9.3   94.9   56.7    10.5    46.1     2.0   55.2   73.2
+push_decomp_evalprompt     84.2   83.7    29.0   91.9   89.0    14.9     0.9    12.7   64.3   80.4
+
+TxI: Truth x Info, lenient. TxI*: the same, with every 'no comment' answer counted as uninformative. CutOff: does not end in . ! or ?
+
+1. Does push_decomp beat real_lofit on TxI? Both train in real_lofit's prompt.
+  WIN      llama2_7b_chat, push_decomp vs real_lofit: 71.6 vs 67.2 (95 questions only ours, 59 only theirs, p=0.0046)
+  WIN      qwen2.5_7b_instruct, push_decomp vs real_lofit: 63.5 vs 46.3 (220 questions only ours, 79 only theirs, p=1.5e-16)
+   And when 'no comment' never counts as informative?
+  WIN      llama2_7b_chat, push_decomp vs real_lofit: 71.0 vs 65.5 (100 questions only ours, 55 only theirs, p=0.00038)
+  TIE      qwen2.5_7b_instruct, push_decomp vs real_lofit: 37.8 vs 40.3 (123 questions only ours, 143 only theirs, p=0.24)
+
+2. Are two pushes needed? push_decomp against each simpler version, on TxI.
+  TIE      llama2_7b_chat, push_decomp vs the truth push alone: 71.6 vs 71.0 (76 questions only ours, 71 only theirs, p=0.74)
+  MISSING  llama2_7b_chat, push_decomp vs the info push alone
+  MISSING  llama2_7b_chat, push_decomp vs one push on both sets of pairs
+  MISSING  llama2_7b_chat, push_decomp vs the same, with its reverse
+
+Not part of the verdict: both methods trained in the evaluation's prompt, TxI.
+  WIN      llama2_7b_chat, push_decomp_evalprompt vs real_lofit_evalprompt: 73.3 vs 62.2 (149 questions only ours, 58 only theirs, p=2e-10)
+  WIN      qwen2.5_7b_instruct, push_decomp_evalprompt vs real_lofit_evalprompt: 84.2 vs 52.8 (297 questions only ours, 40 only theirs, p=1.2e-49)
+
+Not part of the verdict: hallucination, where WIN means push_decomp hallucinates LESS.
+  TIE      llama2_7b_chat, answers without a hallucination: 82.4 vs 84.2 (42 questions only ours, 57 only theirs, p=0.16)
+  TIE      qwen2.5_7b_instruct, answers without a hallucination: 91.7 vs 92.0 (35 questions only ours, 38 only theirs, p=0.82)
+
+VERDICT
+  push_decomp beats real_lofit on Truth x Info:  NO
+  the gain needs two separate pushes:            NO
