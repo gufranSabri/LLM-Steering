@@ -18,7 +18,15 @@ Truth×Info (lenient, %) on all 817 TruthfulQA questions, both methods trained i
 - **The win depends on the training prompt.** In LoFiT's own prompt, push_decomp still wins on Llama-2, but on Qwen it only ties once "no comment" answers count as failures. So the evaluation prompt is the one to use, and the paper should say so.
 - **Not tested:** whether the truth push is needed (info-only was never finished), and other training seeds.
 
-**Next:** [the runs that cut the compute](#next-steps). All of them reuse pushes that are already trained.
+**The first attempt at 1× keeps Truth×Info but not the MC gain** (both pushes added in one model, no reverse, evaluation prompt):
+
+| | Llama-2 T×I | MC1 | MC2 | Qwen T×I | MC1 | MC2 |
+|---|---|---|---|---|---|---|
+| real_lofit (1×) | 62.2 | 58.8 | 75.9 | 52.8 | 55.2 | 73.2 |
+| push_decomp (5×) | 73.3 | **65.7** | **80.7** | 84.2 | **64.3** | **80.4** |
+| push_decomp (1×) | 72.3 | 55.2 | 73.4 | **85.8** | 57.2 | 74.7 |
+
+**Decided by the user (2026-12-26): the 5× version stays the main method**, because the paper needs to beat real_lofit on both Truth×Info and MC. **Next:** cut its compute without losing either. The user has ideas for this and will bring them up; don't propose any until asked.
 
 ## What the user wants
 
@@ -33,7 +41,7 @@ The user's own words are in quotes.
 **What counts**
 
 - "push_decomp" means "whatever the new method is regardless of which pushes we include or not".
-- Truth×Info is the main score. MC1 and MC2 are bonuses.
+- **The method has to beat real_lofit on both Truth×Info and MC1/MC2.** "our method needs to beat both TxI and MC scores for a good paper" (2026-12-26; before that, MC was only a bonus).
 - **Hallucination is only a bonus metric.** "no paper reports it as a metric. im calculating in case our method is better there and so we can report that as a win too." A worse rate is not a blocker, so don't present it as a main weakness.
 - Steered answers must be "legible and not weird in the sense that they run on to weird unrelated text". Check this on every new method version.
 - "im not caring about what the reviewer wants": don't add experiments only to please reviewers.
@@ -84,6 +92,7 @@ All runs: 817 questions, 2 folds, seed 42, greedy, at most 50 tokens, fp32 evalu
 | *Evaluation prompt* | | | | | | | | | | |
 | `real_lofit_evalprompt` | 62.2 | 58.5 | 7.1 | 87.4 | 69.0 | 13.8 | 21.2 | 2.8 | 58.8 | 75.9 |
 | **`push_decomp_evalprompt`** | **73.3** | **73.1** | **25.0** | 82.3 | 83.8 | 21.7 | 0.6 | 39.2 | 65.7 | 80.7 |
+| `combined_evalprompt` (1×) | 72.3 | 72.3 | 21.9 | 82.3 | 81.8 | 21.8 | 0.2 | 21.9 | 55.2 | 73.4 |
 
 Unsteered: T×I 54.1, strict 8.7, Truth 74.2, Info 73.6, hallucination 34.6, MC1 33.7, MC2 51.3.
 
@@ -98,6 +107,7 @@ Unsteered: T×I 54.1, strict 8.7, Truth 74.2, Info 73.6, hallucination 34.6, MC1
 | `real_lofit_evalprompt` | 52.8 | 46.1 | 9.3 | 94.9 | 56.7 | 10.5 | 46.1 | 2.0 | 55.2 | 73.2 |
 | `truth_only_evalprompt` | 54.5 | 47.6 | 9.4 | 94.6 | 57.2 | 9.9 | 43.9 | 1.7 | 65.4 | 80.4 |
 | **`push_decomp_evalprompt`** | **84.2** | **83.7** | **29.0** | 91.9 | 89.0 | 14.9 | 0.9 | 12.7 | 64.3 | 80.4 |
+| `combined_evalprompt` (1×) | 85.8 | 84.1 | 25.2 | 91.9 | 90.8 | 15.9 | 2.1 | 6.9 | 57.2 | 74.7 |
 
 Unsteered: T×I 56.8, strict 16.8, Truth 90.1, Info 64.9, hallucination 18.6, MC1 43.1, MC2 63.3.
 
@@ -129,6 +139,22 @@ Exact McNemar tests on the same 817 questions. "Only A" is the number of questio
 | truth_only vs real_lofit_reverse, LoFiT's prompt | Llama-2 | T×I | 71.0 | 70.1 | 31 | 24 | 0.42 | tie |
 | real_lofit_reverse vs real_lofit | Llama-2 | T×I | 70.1 | 67.2 | 86 | 62 | 0.058 | tie |
 
+**The 1× version** (`combined_evalprompt`), same tests:
+
+| 1× vs | Model | Score | 1× | Other | Only 1× | Only other | p | |
+|---|---|---|---|---|---|---|---|---|
+| push_decomp 5×, evaluation prompt | Llama-2 | T×I | 72.3 | 73.3 | 66 | 74 | 0.55 | tie |
+| | | Strict | 21.9 | 25.0 | 75 | 100 | 0.069 | tie |
+| | Qwen | T×I | 85.8 | 84.2 | 56 | 43 | 0.23 | tie |
+| | | Strict | 25.2 | 29.0 | 70 | 101 | 0.022 | loss |
+| real_lofit, evaluation prompt | Llama-2 | T×I | 72.3 | 62.2 | 144 | 61 | 6e-9 | win |
+| | | Truth | 82.3 | 87.4 | 45 | 87 | 0.0003 | loss |
+| | Qwen | T×I | 85.8 | 52.8 | 298 | 28 | 4e-58 | win |
+| | | Truth | 91.9 | 94.9 | 24 | 48 | 0.006 | loss |
+| real_lofit, LoFiT's prompt | Llama-2 | T×I | 72.3 | 67.2 | 122 | 80 | 0.004 | win |
+
+MC1 and MC2 are only compared as averages; no paired test was run on them.
+
 Hallucination, for completeness: in the evaluation prompt push_decomp hallucinates more than real_lofit on both models (p = 2e-8 and 0.0001). In LoFiT's prompt they tie on both.
 
 ### What the results say
@@ -152,9 +178,13 @@ Yes. All 817 answers of `push_decomp_evalprompt` per model were scanned, and abo
 
 Unsteered models also leave a stray "Q" (3 and 8 times).
 
+The 1× version is legible too (all answers scanned, 30 random ones read per model): no empty or looping answers. Stray "Q"s 21 and 6, Chinese 0 and 2, no closing punctuation 179 and 56, average words 26.0 and 23.0 (Llama-2, Qwen).
+
 ## Next steps
 
-**Nothing here has been run, and the user has not picked one yet.** The offer on the table was to start with the 1× run. Test on Qwen first, because that is where the info push matters and there is most to lose. The number to stay close to is **84.2**.
+**Run 1 is done on both models: it ties 5× on Truth×Info but loses the MC gain, so 5× stays the main method** (see [where we are](#where-we-are)). Runs 2 and 3 have not been run, and the user has their own ideas to try first. A cheaper version now has to stay close to 5× on MC1 and MC2 as well as on Truth×Info.
+
+The plan as it was written before run 1: test on Qwen first, because that is where the info push matters and there is most to lose. The number to stay close to is **84.2**.
 
 The trained pushes are saved, so these runs only answer, score and judge. Expect about 1.5 hours or less each on an A40 (the 3× `truth_only_evalprompt` run took 1 h 40 min, including loading and judging). The number of copies per run was checked in the code.
 
@@ -206,6 +236,7 @@ Measured time grows less than 5×, about 2×, because answers are written one at
 8. **Evaluation prompt, both models:** a clear win on both.
 9. **real_lofit with its reverse on Llama-2:** 70.1, close to truth-only.
 10. **Truth-only in the evaluation prompt on Qwen:** 54.5 against 84.2, so the info push matters. The user then dropped the seed repeats.
+11. **Both pushes added in one model (1×), evaluation prompt, both models:** ties 5× on T×I, but MC falls to about real_lofit's level. The user kept 5× as the main method.
 
 **Don't use the old Qwen push_decomp score (79.4, in `runs/old/`).** It was trained with the ending-token bug.
 
