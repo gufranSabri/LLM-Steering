@@ -32,6 +32,8 @@ So Truth×Info survives at 1×, and what the extra model runs mainly buy is MC. 
 
 **Decided by the user (2026-12-26): the 5× version stays the main method**, because the paper needs to beat real_lofit on both Truth×Info and MC. **Next:** cut its compute without losing either. The user has ideas for this and will bring them up; don't propose any until asked.
 
+**Update 2026-12-27:** the first attempt, small networks (MLP, flow, diffusion) that imitate the four pushed runs from one plain run, does not reach 5× on MC and does not clearly beat the 1× push. Small Llama-2 test only. Details in [student.md](student.md).
+
 ## What the user wants
 
 The user's own words are in quotes.

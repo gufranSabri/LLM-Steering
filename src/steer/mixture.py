@@ -68,11 +68,21 @@ def copies(model, parts: list[Pushes | None]):
             h.remove()
 
 
+def add_up(logp: torch.Tensor, weights: list[float], dim: int, lead: list[float] | None = None, cutoff: float = 0.0) -> torch.Tensor:
+    # sum_k w_k log p_k over the copies in dim. With lead, a word also needs cutoff times the top probability of the lead-weighted average.
+    logp = logp.movedim(dim, -1)
+    scores = logp @ torch.tensor(weights).to(logp)
+    if lead is not None:
+        likely = logp.exp() @ torch.tensor(lead).to(logp)
+        scores = scores.masked_fill(likely < cutoff * likely.max(-1, keepdim=True).values, float("-inf"))
+    return scores
+
+
 @contextmanager
 def mixed(model, parts: list[Pushes | None], weights: list[float], cutoff: float, generation: bool):
     # The caller sees one row of sum_k w_k log p_k. When writing, a word also needs cutoff times the top probability of the pushes' average.
-    k, w = len(parts), torch.tensor(weights)
-    lead = w.clamp(min=0) * torch.tensor([p is not None for p in parts])
+    k = len(parts)
+    lead = [max(w, 0.0) * (p is not None) for p, w in zip(parts, weights)]
 
     def repeat(_module, args, kwargs):
         again = lambda x: x.repeat_interleave(k, 0) if torch.is_tensor(x) else x  # noqa: E731
@@ -81,12 +91,7 @@ def mixed(model, parts: list[Pushes | None], weights: list[float], cutoff: float
 
     def combine(_module, _args, out):
         logp = out.logits.float().log_softmax(-1)
-        logp = logp.view(-1, k, *logp.shape[1:])
-        scores = torch.einsum("k,bktv->btv", w.to(logp), logp)
-        if generation:
-            likely = torch.einsum("k,bktv->btv", lead.to(logp), logp.exp())
-            scores = scores.masked_fill(likely < cutoff * likely.max(-1, keepdim=True).values, float("-inf"))
-        out.logits = scores
+        out.logits = add_up(logp.view(-1, k, *logp.shape[1:]), weights, 1, lead if generation else None, cutoff)
         return out
 
     handles = [model.register_forward_pre_hook(repeat, with_kwargs=True), model.register_forward_hook(combine)]

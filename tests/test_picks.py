@@ -78,7 +78,7 @@ def test_every_pick_of_the_three_stages_works_together(lm, context, locate, dire
     unsteered = STEER["every_token"].steer(lm, [({}, 1.0)], STEER["every_token"].Settings())[0]
     plain = _logits(lm, unsteered, False)
     for steer in STEER:
-        cfg = load_config("configs/push_decomp.yaml", FIXED + [f"locate.method={locate}", f"direction.method={direction}", f"steer.method={steer}", "steer.alpha=5"])
+        cfg = load_config("configs/push_decomp.yaml", FIXED + [f"locate.method={locate}", f"direction.method={direction}", f"steer.method={steer}", "steer.alpha=5"] + ["steer.width=16", "steer.epochs=2"] * (steer == "student"))
         assert (cfg.method.locate.method, cfg.method.direction.method, cfg.method.steer.method) == (locate, direction, steer)
         ctx = context(cfg)
         state, = prepare(ctx)

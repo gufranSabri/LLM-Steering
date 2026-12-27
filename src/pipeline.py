@@ -13,9 +13,9 @@ def check_value_heads(m, geom) -> None:
     if geom.num_value_heads == geom.num_heads:
         return
     if "disco" in (m.locate.method, m.direction.method):
-        ok = m.locate.method == m.direction.method and m.steer.method != "mixture"
+        ok = m.locate.method == m.direction.method and m.steer.method not in ("mixture", "student")
     else:
-        ok = m.direction.method != "push_decomp" or m.steer.method == "mixture"
+        ok = m.direction.method != "push_decomp" or m.steer.method in ("mixture", "student")
     require(ok, f"{m.locate.method} + {m.direction.method} + {m.steer.method} does not work on a model with shared value heads")
 
 
@@ -30,9 +30,14 @@ def prepare(ctx) -> list:
     return direction.compute(ctx, picked, m.direction)
 
 
-def build(ctx, _fold, direction, lm) -> Steering:
+def build(ctx, fold, direction, lm) -> Steering:
     m = ctx.cfg.method
-    steer, info = STEER[m.steer.method].steer(lm, direction.parts, m.steer)
+    method = STEER[m.steer.method]
+    if m.steer.method == "student":
+        # It is trained here, because it learns from the steered eval model.
+        steer, info = method.steer(ctx, fold, lm, direction.parts, m.steer)
+    else:
+        steer, info = method.steer(lm, direction.parts, m.steer)
     return Steering(direction.heads, steer, direction.info | info)
 
 

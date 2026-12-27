@@ -21,6 +21,7 @@ import src.locate.real
 import src.steer.every_token
 import src.steer.mixture
 import src.steer.new_tokens
+import src.steer.student
 import src.tune
 from src.common import require
 
@@ -32,7 +33,7 @@ EVALS = ("hallucination", "truth_info", "info_lenient")
 # What <stage>.method can be. Each module has a Settings dataclass and the stage's function.
 LOCATE = {"iti": src.locate.iti, "real": src.locate.real, "disco": src.locate.disco}
 DIRECTION = {"iti": src.direction.iti, "lofit": src.direction.lofit, "disco": src.direction.disco, "push_decomp": src.direction.push_decomp}
-STEER = {"new_tokens": src.steer.new_tokens, "every_token": src.steer.every_token, "mixture": src.steer.mixture}
+STEER = {"new_tokens": src.steer.new_tokens, "every_token": src.steer.every_token, "mixture": src.steer.mixture, "student": src.steer.student}
 STAGES = {"locate": LOCATE, "direction": DIRECTION, "steer": STEER}
 TRAINED = ("lofit", "push_decomp")
 
@@ -82,6 +83,7 @@ class MethodConfig:
             require(k is not None and k >= 1, "locate.num_heads must be >= 1 (only a tune section picks it for you)")
         else:
             require(k is None and self.steer.alpha == 1.0, "tune picks the number of heads and alpha: leave locate.num_heads and steer.alpha out")
+            require(self.steer.method != "student", "tune tries many settings, so it cannot use steer.method=student, which is trained")
             require(self.direction.method not in TRAINED, f"tune tries many head counts, so it cannot use a trained direction ({', '.join(TRAINED)})")
 
 
