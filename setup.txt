@@ -15,16 +15,13 @@ EVERY NEW TERMINAL
 cd /root/projects/LLM-Steering && source .venv/bin/activate && set -a && source .env && set +a && export HF_HUB_DISABLE_XET=1 PYTHONDONTWRITEBYTECODE=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 
 
-START ALL THE EXPERIMENTS (keeps running when the terminal closes)
+START THE FULL TEST OF THE STUDENTS (keeps running when the terminal closes)
 
-mkdir -p confirmation && nohup bash confirmation.sh > confirmation/all.log 2>&1 &
-
-(or inside screen:  bash confirmation.sh 2>&1 | tee -a confirmation.log)
+apt-get install -y screen     # once
+screen -S students
+bash students.sh 2>&1 | tee -a students.log
+(leave with Ctrl-A then D, come back with: screen -r students)
 
 WATCH IT
 
-tail -f confirmation/all.log
-
-VERDICT SO FAR
-
-python scripts/verdict.py
+tail -f students.log

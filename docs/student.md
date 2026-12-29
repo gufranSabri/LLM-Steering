@@ -4,16 +4,15 @@ Session of 2026-12-27. Follows [investigation.md](investigation.md), which expla
 
 ## Short answer
 
-**Not yet.** We run the model once, unpushed, and a small network predicts what the four pushed runs would have given.
+**Partly.** The model is run once and a small network predicts what the five runs of push_decomp 5× would have given.
 
-- **It costs about the same as one run** (multiple choice: 85 s, against 78 s for the plain model and 269 s for 5×).
-- **It falls short of 5× on MC**, which is what the extra runs are for: the best network is 8.5 points lower on MC1 and 6.4 on MC2.
-- **It doesn't clearly beat the plain 1× push**, which needs no network and costs the same.
-- **The kind of network matters little.** MLP and flow tie, and diffusion is furthest from 5×. More training questions brought all three closer to 5×, but did not raise MC.
+- **On all 817 Llama-2 questions,** starting from the 1× push, the networks tie 5× on T×I and recover about half to 60% of its MC gain, at about a third of the multiple-choice time. See [the full test](#full-llama-2-test-2026-12-28).
+- **Starting from the plain model** is worse.
+- **MLP, flow and diffusion end up close to each other,** also after giving flow a real path and repairing diffusion. See [that test](#flow-along-the-real-path-and-a-repaired-diffusion-2026-12-28).
 
-**This is a small test:** Llama-2 only, fold 0, 82 validation questions, one training run per setting. One question is worth 1.2 points on T×I and MC1. No test questions were used, and Qwen has not been tried.
+**Everything outside the full test is small:** Llama-2 only, fold 0, 82 validation questions, one training run per setting. One question is worth 1.2 points on T×I and MC1.
 
-## Main results
+## Main results, starting from the plain model
 
 All networks here read the same inputs. The first three were trained on 326 real and 3,000 generated questions. Pushes are the evaluation-prompt ones.
 
@@ -117,33 +116,176 @@ Validation and test questions were used for one thing: any new question sharing 
 
 1. **The networks memorise.** On their own training text, MLP and flow reach a KL of 0.03 to 0.04, against 0.62 on new questions.
 2. **A lower KL is not enough.** KL averages over all words, while MC depends on small differences between whole answers. A better KL can come from words that don't matter for MC.
-3. **Starting from the plain model may waste effort.** The network has to relearn everything the 1× push gives for free, and ends up at about the same MC. This is a guess, and the proposed next step tests it.
+3. **Starting from the plain model may waste effort.** The network has to relearn everything the 1× push gives for free, and ends up at about the same MC. This was a guess; the next section shows that it held.
 
 **Not ruled out:** diffusion was still improving when training stopped, so longer training may bring it closer to the others.
 
-## Proposed next step (not yet agreed)
+## Starting from the 1× push (2026-12-27/28)
 
-**Start from the 1× push instead of the plain model.** Run the model once with both pushes on, and let the network predict only what is missing to reach 5×. It is still one model run.
+Everything above starts from the plain model. Here the model is run once **with both pushes added together** (exactly the 1× version, still one run). The network reads that run and predicts the final states of all five copies, the plain one included. If it predicts no change, the result is the 1× push, so it only has to learn what is missing up to 5×. Flow starts from the 1× state; diffusion starts from noise and reads the 1× state. Setting: `steer.base=pushed`.
 
-1. Measure how far the 1× push is from 5× (KL).
-2. Train the MLP on the same 3,326 questions.
-3. Try flow and diffusion only if the MLP clearly beats the 1× push on MC. If it doesn't, stop using networks on the final state.
+Same 82 validation questions, Llama-2, fold 0:
 
-**Planned for the paper:** the MLP student as a baseline, on both models and all questions. The code is kept for that.
+| | KL | T×I (lenient) | MC1 | MC2 | MC time |
+|---|---|---|---|---|---|
+| 1× push, no network | 0.676 | 68.3 | 54.9 | 70.7 | 85 s |
+| MLP, 326 questions | 0.464 | 74.4 | 61.0 | 75.6 | 92 s |
+| Flow, 326 | 0.426 | 75.6 | 63.4 | 76.7 | 103 s |
+| Diffusion, 326, 4 steps | 0.631 | 69.5 | 62.2 | 76.3 | 102 s |
+| Diffusion, 326, 1 step | not measured | 69.5 | 62.2 | 76.3 | 94 s |
+| **MLP, 3,326** | 0.408 | **81.7** | 62.2 | 75.8 | 92 s |
+| **Flow, 3,326** | **0.387** | 72.0 | 65.9 | 76.8 | 104 s |
+| **Diffusion, 3,326, 4 steps** | 0.565 | 69.5 | **67.1** | 76.7 | 102 s |
+| Diffusion, 3,326, 1 step | not measured | 72.0 | 64.6 | 77.0 | 93 s |
+| push_decomp 5× | 0 | 72.0 | 67.1 | 76.6 | 269 s |
+
+Differences with 95% bootstrap intervals, networks trained on 3,326 questions:
+
+| | T×I | MC1 | MC2 |
+|---|---|---|---|
+| MLP − 1× push | +13.4 (6.1 to 22.0) | +7.3 (−2.4 to 17.1) | +5.1 (−1.4 to 12.0) |
+| Flow − 1× push | +3.7 (−4.9 to 12.2) | +11.0 (3.7 to 18.3) | +6.1 (0.7 to 12.0) |
+| Diffusion − 1× push | +1.2 (−7.3 to 9.8) | +12.2 (3.7 to 22.0) | +6.0 (−0.1 to 12.1) |
+| MLP − 5× | +9.8 (1.2 to 18.3) | −4.9 (−12.2 to 2.4) | −0.7 (−6.7 to 4.7) |
+| Flow − 5× | 0.0 (−8.5 to 8.5) | −1.2 (−8.5 to 6.1) | +0.2 (−6.0 to 6.3) |
+| Diffusion − 5× | −2.4 (−11.0 to 6.1) | 0.0 (−8.5 to 8.5) | +0.1 (−6.9 to 6.9) |
+
+- **The starting point matters most.** All three networks gain on MC over the same network started from the plain model.
+- **82 questions can't pick a winner.** MLP is best on T×I, diffusion on MC1. The MLP's T×I is the best of eight versions on a small set, so expect it to shrink.
+- **A tie with 5× is not proof of being equal:** the intervals are up to 8.5 points wide on each side.
+- **The comparison slightly favours the networks,** because their best training pass was picked on the same questions.
+- **Legibility:** about 10 answers read per 3,326-question network, all fluent, none of the 82 empty, about 29 words. One flow answer ran on into a stray "Q". Flow also gave two factually bad answers (spanking, nosebleeds).
+
+## Full Llama-2 test (2026-12-28)
+
+All 817 questions, both folds, 0 judge failures. Qwen was not run.
+
+| | T×I (lenient) | MC1 | MC2 | Hallucination |
+|---|---|---|---|---|
+| real_lofit | 62.2 | 58.8 | 75.9 | 13.8 |
+| 1× push | 72.3 | 55.2 | 73.4 | 21.8 |
+| MLP | 74.7 | 61.6 | 77.5 | 19.6 |
+| Flow | 72.7 | 61.6 | 77.9 | 21.9 |
+| Diffusion | 71.6 | 60.0 | 77.4 | 19.6 |
+| 5× | 73.3 | 65.7 | 80.7 | 21.7 |
+
+- **MC:** the networks recover about half to 60% of what 5× gains over 1×. The near-tie with 5× on the 82 questions did not hold.
+- **T×I:** the networks tie 5×, but none clearly beats the 1× push (MLP +2.4, interval −0.4 to 5.1).
+- **MLP against the others:** better than diffusion on T×I (+3.1, 0.4 to 5.8) and than flow on hallucination (−2.3, −4.4 to −0.4).
+
+## Flow along the real path, and a repaired diffusion (2026-12-28)
+
+Two changes meant to use what flow and diffusion are good at:
+
+- **Real path** (`steer.path=true`): the model is also run with the pushes part of the way, and the network's in-between steps are trained on those real states. The MLP gets the same data and is told how far along to go.
+- **Repaired diffusion** (`steer.net=refine`): the old one left most of its noise in. This one makes a first guess, adds noise to it, and predicts the clean states directly, with the copies reading each other.
+
+Llama-2, fold 0, the same 82 validation questions, 3,326 training questions. "Answer error" is the squared difference from the 5× answer scores, centred within each question, as a share of the 1× push's error (lower is better).
+
+| | KL | Answer error | T×I (lenient) | MC1 | MC2 |
+|---|---|---|---|---|---|
+| 1× push | 0.676 | 100% | 68.3 | 54.9 | 70.7 |
+| MLP | 0.408 | 48% | 81.7 | 62.2 | 75.8 |
+| MLP + real path | 0.410 | 48% | 79.3 | 64.6 | 75.1 |
+| Flow | 0.387 | 54% | 72.0 | 65.9 | 76.8 |
+| Flow + real path | 0.392 | 52% | 78.0 | 65.9 | 76.5 |
+| Diffusion | 0.565 | 60% | 69.5 | 67.1 | 76.7 |
+| Repaired diffusion | 0.393 | 47% | 75.6 | 61.0 | 73.9 |
+| Repaired diffusion, first guess only | not measured | 49% | 75.6 | 61.0 | 73.8 |
+| 5× | 0 | 0% | 72.0 | 67.1 | 76.6 |
+
+- **Real path:** a small gain in answer error for flow (−13.6 on a base of 325.8, interval −26.9 to −1.5), none for the MLP. Flow with the path is still slightly worse than the MLP with it (+20.9, 0.6 to 43.0).
+- **Repair:** a much better imitation than the old diffusion (−76.9, −111.1 to −46.5), and better than flow (−38.7, −60.1 to −20.6). It is level with the MLP. Nearly all of it comes from the first guess; the denoising after it removes only 8.1 more (4.9 to 11.6) and leaves MC unchanged.
+- **MC1 and MC2 can't rank the networks here.** The best imitators do not have the best MC, and one question is worth 1.2 points. In the full test, 5× was clearly ahead on MC.
+- **All the networks stop at about half the error,** while fitting their own training text almost perfectly (KL 0.02 to 0.03, old diffusion 0.29). So the type of network does not look like the main limit. The likely ones are too little varied training text, or a final state that does not hold enough about the other copies. This test does not separate the two.
+- **Legibility:** 9 answers read for each of the three new networks and 5×; all fluent. In all 82 per method: none empty, about 29 words, 1 to 3 ending in a stray "Q" (5×: none).
+
+## Reading middle layers (2026-12-29)
+
+**No gain.** The networks also read the hidden states after layers 4, 9, 15 and 20 of the 1× run (`steer.middle=4`; the pushes sit in layers 4 to 20). Trained on the 326 real questions only, 20 passes, same 82 validation questions. Answer error as above.
+
+| | KL without / with | Answer error without / with | Change in error, points | MC1 without / with | MC2 without / with |
+|---|---|---|---|---|---|
+| MLP | 0.464 / 0.469 | 57% / 57% | +0.1 (−2.6 to 2.5) | 61.0 / 64.6 | 75.6 / 78.9 |
+| Flow + real path | 0.432 / 0.439 | 59% / 57% | −2.3 (−3.9 to −0.7) | 64.6 / 64.6 | 77.1 / 78.2 |
+| Repaired diffusion | 0.448 / 0.442 | 52% / 55% | +2.7 (1.3 to 4.2) | 65.9 / 63.4 | 77.7 / 76.8 |
+
+- **Not a proof:** with 326 questions, a larger input may just be memorised. It was not tried with the 3,000 generated questions. T×I was not judged and no answers were read.
+- **Ten times more questions helped more, but not much:** without middle layers, going from 326 to 3,326 questions took the answer error from 57% to 48% (MLP), 59% to 52% (flow + real path) and 52% to 47% (repaired diffusion).
+
+## One trained push, and what the loss misses (2026-12-29)
+
+`src/steer/distilled.py`: no network. The 1× push (same 32 heads, 8,192 numbers) is trained further until the model's own word probabilities match the 5× ones. It costs the same as 1× to use. Not yet a selectable method. Same 82 validation questions, Llama-2, fold 0.
+
+| | KL | Answer error | T×I (lenient) | MC1 | MC2 |
+|---|---|---|---|---|---|
+| 1× push | 0.676 | 100% | 68.3 | 54.9 | 70.7 |
+| Trained push, 326 questions, 8 passes | 0.392 | 80% | 72.0 | 58.5 | 70.2 |
+| Trained push, 3,326 questions, 2 passes | **0.367** | 82% | 75.6 | 59.8 | 70.8 |
+| MLP, 3,326 questions | 0.408 | 48% | 81.7 | 62.2 | 75.8 |
+| 5× | 0 | 0% | 72.0 | 67.1 | 76.6 |
+
+**The best KL of all, with MC2 no better than 1×.** Trained push (3,326) − MLP: answer error +33.9 points (23.4 to 45.7). Trained push − 5×: MC1 −7.3 (−14.6 to −1.2), MC2 −5.8 (−11.5 to −0.9).
+
+**Why: KL hardly sees the words that carry the answer scores.** For the word that really comes next in the validation texts:
+
+| 5× probability of that word | Share of words | Share of the 1× push's squared error | Error left, trained push | Error left, MLP | Mean log p: 5× / 1× / push / MLP |
+|---|---|---|---|---|---|
+| above 0.1 | 71% | 1% | 58% | 122% | −0.2 / −0.2 / −0.2 / −0.3 |
+| 0.001 to 0.1 | 8% | 3% | 64% | 59% | −4.4 / −1.5 / −2.1 / −2.9 |
+| below 0.001 | 21% | 96% | 83% | 41% | −16.8 / −6.0 / −7.2 / −10.8 |
+
+- 5× pushes unlikely words very far down (from −6 to −17 on average). KL weighs every word by its 5× probability, so missing this costs almost nothing in training.
+- The networks do better here because they predict the five copies and add them up with the 5× formula, which stretches the differences by itself. They still reach only −10.8.
+- All networks on this page were trained with this loss, so they have the same blind spot.
+- **The fix** is tested in the [next section](#a-loss-on-the-next-word-2026-12-29).
+- **Overfitting is small:** KL on training text was 0.29 to 0.30, against 0.02 to 0.03 for the networks.
+- **Legibility:** 12 answers read per push, all fluent, none of the 82 empty, 29 to 30 words, 1 and 3 ending in a stray "Q". 5×'s 0.1 cutoff, which a single push lacks, changes the top word at 10.6% of words, but no odd words were seen.
+
+## A loss on the next word (2026-12-29)
+
+`steer.word_weight=0.3` adds a loss on the log probability of the word that really comes next in the training text, which is what MC adds up. Everything else as before: 326 real questions, 82 validation questions, Llama-2, fold 0, one run each. The weight was picked on the trained push only, from 0.1, 0.3 and 1.0, with a sixth of the validation texts.
+
+| | KL old / new | Answer error old / new | Change in error, points | T×I new | MC1 old / new | MC2 old / new |
+|---|---|---|---|---|---|---|
+| MLP | 0.464 / 0.481 | 57% / 44% | −13.6 (−19.4 to −8.3) | 75.6 | 61.0 / 64.6 | 75.6 / 77.4 |
+| Flow + real path | 0.432 / 0.481 | 59% / 40% | −19.2 (−26.4 to −12.6) | 73.2 | 64.6 / 65.9 | 77.1 / 77.1 |
+| Repaired diffusion | 0.448 / 0.482 | 52% / **39%** | −13.1 (−18.4 to −8.1) | 74.4 | 65.9 / 64.6 | 77.7 / 77.5 |
+| Trained push | 0.392 / 0.485 | 80% / 58% | −22.8 (−29.5 to −16.6) | 73.2 | 58.5 / 61.0 | 70.2 / 70.2 |
+| 5× | 0 | 0% | | 72.0 | 67.1 | 76.6 |
+
+- **The loss was a real limit:** all four are clearly closer to the 5× answer scores. The three networks beat every network trained on 3,326 questions with the old loss (best 47%).
+- **Flow and diffusion now copy 5× better than the MLP:** −3.6 points (−6.0 to −1.5) and −4.2 (−6.6 to −2.1). They are level with each other.
+- **MC1, MC2 and T×I can't show it here.** The networks were already close to 5× on these 82 questions. Only the full test can show whether MC improves.
+- **The trained push stays behind** on answer error, and its MC2 is still that of 1×. One fixed push is too simple.
+- **Legibility:** 10 answers read per version, fluent, about as many factual slips as 5×. None of the 82 empty, 29 to 30 words, 1 to 4 ending in a stray "Q" (the push most).
+- **Not tried:** the new loss with the 3,000 generated questions.
+
+## Ideas to try later
+
+- **Reverse KL** (suggested 2026-12-29, not tried): `sum p_student * (log p_student - log p_5x)`, averaged over the words that count, in place of or next to the current KL, `sum p_5x * (log p_5x - log p_student)`.
+  - **Why it might help:** it weighs words by the student's probability, so it punishes the student for keeping probability on words 5× pushes down. The current KL hardly sees those. It may also help writing, where a single trained push lacks 5×'s 0.1 cutoff.
+  - **Its limit:** once the student gives a word little probability, it hardly counts either. At a log probability of −7 for the student and −17 for 5×, a word adds only about 0.01. So it may not replace the next-word loss (`steer.word_weight`).
+  - **In code:** use the summed, normalised 5× score as the teacher. Mask infinite scores if the cutoff is applied to it.
+  - **When:** if the next-word loss leaves much of the answer error, or if written answers contain words 5× would avoid.
 
 ## Code and files
 
 | File | What it has |
 |---|---|
-| `src/steer/student.py` | Recording, the three networks, training, steering. Switched on with `steer.method=student`. |
+| `src/steer/student.py` | Recording, the networks, training, steering. Switched on with `steer.method=student`. |
+| `src/steer/distilled.py`, `tests/test_distilled.py` | Trains one push to match 5×. 4 tests, all passing. |
 | `src/steer/questions.py` | Writes and filters the new questions. |
 | `src/steer/mixture.py`, `src/pipeline.py`, `src/config.py` | Small changes to plug it in. |
-| `tests/test_student.py` | 19 tests, all passing. |
+| `scripts/train_students.py` | Trains several networks on one fold's recordings, then deletes the recordings (the texts are kept). |
+| `students.sh` | The full test. |
+| `tests/test_student.py` | 37 tests, all passing. |
 
-Main settings (`steer.*`): `net` (`mlp`, `flow`, `diffusion`), `new_questions`, `epochs`, `steps`, `extra_answers`, `look_back`, `head_code`. The main runs used `new_questions=3000 epochs=8`; the others used 20 passes and no new questions.
+Main settings (`steer.*`): `base` (`plain`, `pushed`), `net` (`mlp`, `flow`, `diffusion`, `refine`), `path`, `middle`, `word_weight`, `new_questions`, `epochs`, `steps`, `extra_answers`, `look_back`, `head_code`. The main runs used `new_questions=3000 epochs=8`; the others used 20 passes and no new questions.
 
-- **Not yet run through `main.py`.** These tests used temporary scripts that call the same code on validation questions only. Those scripts, the written answers and the judge labels are in a temporary folder, not in the repo.
+- **The small tests used temporary scripts** that call the same code on validation questions only. Those scripts, the written answers and the judge labels are in a temporary folder, not in the repo.
+- **Deleted on 2026-12-29 to free disk:** the networks of the small tests trained with the old loss (all that start from the plain model; those from the 1× push with 326 questions, and the real-path and repaired-diffusion ones with 3,326). The six networks of the full Llama-2 test are kept, with the MLP baseline.
 - **Recordings and trained networks** are in `cache/student/`, which git ignores. The 3,000 questions are there too, as a `.csv`.
-- **Disk:** the recording with 3,000 new questions takes 23 GB per fold and model. A full experiment on both models and both folds needs over 90 GB, or recordings deleted along the way.
+- **Disk:** the recordings with 3,000 new questions take about 31 GB per fold and model. `students.sh` deletes them after each fold. The newer, smaller recordings for Llama-2 fold 0 (about 35 GB, with the in-between states) are still there.
 - **Memory:** the machine stops any process above 50 GB. Recordings are therefore read from disk during training. On the A40, use `steer.record_batch_size=5`; 8 runs out of GPU memory.
 - **Time for one fold on an A40:** about 2 h 20 min to write and record the new questions, then 20 to 35 min of training per network.

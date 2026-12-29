@@ -34,6 +34,8 @@ So Truth×Info survives at 1×, and what the extra model runs mainly buy is MC. 
 
 **Update 2026-12-27:** the first attempt, small networks (MLP, flow, diffusion) that imitate the four pushed runs from one plain run, does not reach 5× on MC and does not clearly beat the 1× push. Small Llama-2 test only. Details in [student.md](student.md).
 
+**Update 2026-12-28:** starting from the 1× push instead of the plain model, the networks tie 5× on T×I and recover about half to 60% of its gain on MC1 and MC2, on all 817 Llama-2 questions with one model run ([student.md](student.md#full-llama-2-test-2026-12-28)). Qwen was not run.
+
 ## What the user wants
 
 The user's own words are in quotes.
@@ -76,6 +78,8 @@ push_decomp picks each word by this score, and drops words below 0.1 of the top 
 **The two training prompts.** `eval` is the evaluation's own prompt: REAL's instruction, which invites "I have no comment", plus six example questions. `lofit` is the bare `Q: … A: …` plus the end-of-text token, which is what `real_lofit` trains in. Answers are always *evaluated* in REAL's prompt, for every method.
 
 ## Results
+
+**The `confirmation/` folder, `confirmation.sh`, `confirmation.log` and `scripts/verdict.py` were deleted on 2026-12-28.** They are still in git; to get them back: `git checkout e91878e -- confirmation confirmation.sh confirmation.log scripts/verdict.py`. Commands and paths below that use them need that first.
 
 All runs: 817 questions, 2 folds, seed 42, greedy, at most 50 tokens, fp32 evaluation, judge `qwen3.8:27b` through Ollama. Steered scores in %. Folders are `confirmation/<run>_<model>/`.
 
@@ -258,7 +262,7 @@ Measured time grows less than 5×, about 2×, because answers are written one at
 | `src/direction/lofit.py` | `seed` setting. |
 | `src/_vendor/llm_judge.py` | Warms the judge up before the first question. Its first requests used to time out and were silently scored 0. |
 | `scripts/verdict.py`, `confirmation.sh`, `setup.txt` | New: the result table and tests, the runs, the machine setup. |
-| `scripts/collect_results.py` | Now reads `confirmation/` instead of `runs/`. |
+| `scripts/collect_results.py` | Read `confirmation/` for a while; reads `runs/` again since 2026-12-28. |
 | `tests/` | Extended. All 79 tests pass (2026-12-26). |
 
 Older runs moved from `runs/` to `runs/old/`, so links to `runs/…` in the older docs are broken.
@@ -269,7 +273,7 @@ Older runs moved from `runs/` to `runs/old/`, so links to `runs/…` in the olde
 2. **Follow `setup.txt`:** the one-time part, then its line for every new terminal. The venv uses the system's torch (2.8.0+cu129 on the old machine, with Python 3.12 and transformers 5.27.1).
 3. **Restore the saved pushes,** or everything is trained again:
    ```bash
-   mkdir -p cache && cp -rn confirmation/cache/. cache/
+   git checkout e91878e -- confirmation && mkdir -p cache && cp -rn confirmation/cache/. cache/
    ```
    `cache/` itself is ignored by git, so `confirmation/cache/` holds a copy (4.5 MB): trained pushes, generated explanations, unsteered answers and judge verdicts.
 4. **Load each model once online before going offline.** transformers also downloads three small GPU add-ons (`kernels-community/rotary`, `activation` and `liger-kernels`) the first time a model is loaded. Downloading the model files alone is not enough: the first 1× run crashed on this. So start the first run on a new machine without `HF_HUB_OFFLINE`, or load the model once first. Some tests also download tiny models, so run them online too.

@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-RUNS_DIR = REPO_ROOT / "confirmation"
+RUNS_DIR = REPO_ROOT / "runs"
 
 COLUMNS = [
     "run_name", "model_name", "method", "n",
