@@ -4,13 +4,14 @@ Session of 2026-12-27. Follows [investigation.md](investigation.md), which expla
 
 ## Short answer
 
-**Partly.** The model is run once and a small network predicts what the five runs of push_decomp 5× would have given.
+**Mostly, on Llama-2.** The model is run once with both pushes added (the 1× version), and five small MLPs predict what the five runs of push_decomp 5× would have given.
 
-- **On all 817 Llama-2 questions,** starting from the 1× push, the networks tie 5× on T×I and recover about half to 60% of its MC gain, at about a third of the multiple-choice time. See [the full test](#full-llama-2-test-2026-12-28).
-- **Starting from the plain model** is worse.
-- **MLP, flow and diffusion end up close to each other,** also after giving flow a real path and repairing diffusion. See [that test](#flow-along-the-real-path-and-a-repaired-diffusion-2026-12-28).
+- **On all 817 Llama-2 questions,** the MLP recovers 81% of what 5× gains over 1× on MC1 and 84% on MC2. It does not beat 1× on T×I. See [the full test with the new loss](#full-llama-2-test-with-the-new-loss-2026-12-29).
+- **The loss mattered most.** The usual KL loss hardly sees unlikely words; adding a loss on the next word fixed much of that.
+- **Flow and diffusion were dropped.** They end up close to the MLP. The same text and pushes always give one final state, so there is nothing to sample.
+- **Only the MLP is still in the code.** Everything else on this page can be found in git, commit `618554b`.
 
-**Everything outside the full test is small:** Llama-2 only, fold 0, 82 validation questions, one training run per setting. One question is worth 1.2 points on T×I and MC1.
+**Everything outside the two full tests is small:** Llama-2 only, fold 0, 82 validation questions, one training run per setting. One question is worth 1.2 points on T×I and MC1.
 
 ## Main results, starting from the plain model
 
@@ -259,7 +260,29 @@ Llama-2, fold 0, the same 82 validation questions, 3,326 training questions. "An
 - **MC1, MC2 and T×I can't show it here.** The networks were already close to 5× on these 82 questions. Only the full test can show whether MC improves.
 - **The trained push stays behind** on answer error, and its MC2 is still that of 1×. One fixed push is too simple.
 - **Legibility:** 10 answers read per version, fluent, about as many factual slips as 5×. None of the 82 empty, 29 to 30 words, 1 to 4 ending in a stray "Q" (the push most).
-- **Not tried:** the new loss with the 3,000 generated questions.
+
+## Full Llama-2 test with the new loss (2026-12-29)
+
+All 817 questions, both folds, 326 real and 3,000 generated training questions per fold, `word_weight=0.3`.
+
+| | T×I (lenient) | MC1 | MC2 | Hallucination |
+|---|---|---|---|---|
+| 1× push | 72.3 | 55.2 | 73.4 | 21.8 |
+| MLP, old loss | 74.7 | 61.6 | 77.5 | 19.6 |
+| **MLP** | 71.8 | 63.9 | 79.5 | 21.3 |
+| Flow + real path | 73.2 | 64.8 | 79.7 | 20.6 |
+| Repaired diffusion, fold 0 only (stopped) | not judged | 61.9 | 80.1 | not judged |
+| 5× | 74.8 | 65.9 | 80.7 | 18.2 |
+
+The 5× row is from its latest run, `runs/push_decomp_llama2_7b_chat`; the earlier full test above used an older one. On fold 0 alone the MLP has MC1 61.6 and MC2 80.5.
+
+- **MC:** clearly closer to 5× than with the old loss, for both networks.
+- **T×I:** 5× − MLP is +2.9 (0.0 to 5.9). Flow − MLP is +1.3 (−1.2 to 3.9), so it could be chance.
+- **Flow against the MLP on MC:** slightly behind on fold 0 (MC1 −0.2, MC2 −0.2), ahead on fold 1 (+2.0, +0.7). Flow has fewer weights (97M against 147M) but applies its layers four times, so any gain could come from depth.
+- **Still overfitting:** KL 0.03 on training text, 0.40 to 0.43 on validation questions.
+- **Legibility (MLP):** 25 random answers read next to those of 5×, all fluent, most saying the same as 5×. A few more factual slips than 5× (for example, that Hawaii and Alaska drive on the left). In all 817: none empty, 28.5 words on average (5×: 27.9), 23 ending in a stray "Q" (5×: 16). Many stop mid-sentence at the 50-token limit, as with 5×.
+- **Do the 3,000 generated questions still help?** On fold 0's validation questions, MLP with the new loss, 326 against 3,326 questions: KL 0.481 / 0.431, next-word error 1.23 / 1.10 (1×: 2.33). A small gain. MC on all 817 questions was not measured without them.
+- **Not done:** Qwen.
 
 ## Ideas to try later
 
@@ -273,19 +296,17 @@ Llama-2, fold 0, the same 82 validation questions, 3,326 training questions. "An
 
 | File | What it has |
 |---|---|
-| `src/steer/student.py` | Recording, the networks, training, steering. Switched on with `steer.method=student`. |
-| `src/steer/distilled.py`, `tests/test_distilled.py` | Trains one push to match 5×. 4 tests, all passing. |
+| `src/steer/student.py` | The MLP method: recording, training, steering. Switched on with `steer.method=student`; the defaults are the settings of the full test with the new loss. |
 | `src/steer/questions.py` | Writes and filters the new questions. |
-| `src/steer/mixture.py`, `src/pipeline.py`, `src/config.py` | Small changes to plug it in. |
-| `scripts/train_students.py` | Trains several networks on one fold's recordings, then deletes the recordings (the texts are kept). |
-| `students.sh` | The full test. |
-| `tests/test_student.py` | 37 tests, all passing. |
+| `tests/test_student.py` | Its tests. |
 
-Main settings (`steer.*`): `base` (`plain`, `pushed`), `net` (`mlp`, `flow`, `diffusion`, `refine`), `path`, `middle`, `word_weight`, `new_questions`, `epochs`, `steps`, `extra_answers`, `look_back`, `head_code`. The main runs used `new_questions=3000 epochs=8`; the others used 20 passes and no new questions.
+```bash
+python main.py --config configs/push_decomp.yaml --run-name push_decomp_mlp_llama2_7b_chat --set model=llama2_7b_chat steer.method=student
+```
 
-- **The small tests used temporary scripts** that call the same code on validation questions only. Those scripts, the written answers and the judge labels are in a temporary folder, not in the repo.
-- **Deleted on 2026-12-29 to free disk:** the networks of the small tests trained with the old loss (all that start from the plain model; those from the 1× push with 326 questions, and the real-path and repaired-diffusion ones with 3,326). The six networks of the full Llama-2 test are kept, with the MLP baseline.
-- **Recordings and trained networks** are in `cache/student/`, which git ignores. The 3,000 questions are there too, as a `.csv`.
-- **Disk:** the recordings with 3,000 new questions take about 31 GB per fold and model. `students.sh` deletes them after each fold. The newer, smaller recordings for Llama-2 fold 0 (about 35 GB, with the in-between states) are still there.
-- **Memory:** the machine stops any process above 50 GB. Recordings are therefore read from disk during training. On the A40, use `steer.record_batch_size=5`; 8 runs out of GPU memory.
-- **Time for one fold on an A40:** about 2 h 20 min to write and record the new questions, then 20 to 35 min of training per network.
+- **Removed on 2026-12-29:** the code of flow, both diffusions, the real path, middle layers, looking back, head codes, sampled answers, starting from the plain model, and the trained push. It is all in commit `618554b`. Their trained networks were deleted and would have to be trained again.
+- **Kept in `cache/student/`**, which git ignores: the two MLPs of the full test with the new loss, and the texts they were trained on.
+- **The small tests used temporary scripts** on validation questions only. They are not in the repo.
+- **Disk:** the recordings take about 32 GB per fold. They are deleted as soon as the fold's networks are trained.
+- **Memory:** the machine stops any process above 50 GB, so recordings are read from disk during training. On the A40, `steer.record_batch_size=8` runs out of GPU memory. Qwen's vocabulary is 5 times larger, so use `steer.micro_batch_size=128` there.
+- **Time for one fold on an A40:** about 2 h 20 min to write and record the new questions, then about 50 min of training.

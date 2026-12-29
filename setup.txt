@@ -15,13 +15,9 @@ EVERY NEW TERMINAL
 cd /root/projects/LLM-Steering && source .venv/bin/activate && set -a && source .env && set +a && export HF_HUB_DISABLE_XET=1 PYTHONDONTWRITEBYTECODE=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 
 
-START THE FULL TEST OF THE STUDENTS (keeps running when the terminal closes)
+LONG RUNS (keep running when the terminal closes)
 
 apt-get install -y screen     # once
-screen -S students
-bash students.sh 2>&1 | tee -a students.log
-(leave with Ctrl-A then D, come back with: screen -r students)
-
-WATCH IT
-
-tail -f students.log
+screen -S run
+<command>
+(leave with Ctrl-A then D, come back with: screen -r run)

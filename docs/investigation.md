@@ -36,6 +36,8 @@ So Truth×Info survives at 1×, and what the extra model runs mainly buy is MC. 
 
 **Update 2026-12-28:** starting from the 1× push instead of the plain model, the networks tie 5× on T×I and recover about half to 60% of its gain on MC1 and MC2, on all 817 Llama-2 questions with one model run ([student.md](student.md#full-llama-2-test-2026-12-28)). Qwen was not run.
 
+**Update 2026-12-29:** with an added loss on the next word, one run and small MLPs recover 81% of the 5× gain on MC1 and 84% on MC2 (Llama-2, all 817 questions), but do not beat the 1× push on T×I ([student.md](student.md#full-llama-2-test-with-the-new-loss-2026-12-29)). Flow and diffusion were dropped.
+
 ## What the user wants
 
 The user's own words are in quotes.
