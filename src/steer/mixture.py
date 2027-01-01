@@ -11,6 +11,8 @@ from src._vendor.qkv_hooks import get_decoder_layers
 from src.common import Pushes, combined, require, scaled
 
 MIXES = ("output", "inside")
+# The order push_decomp lists its pushes in.
+PUSHES = ("truth", "info")
 
 
 @dataclass
@@ -19,22 +21,29 @@ class Settings:
     alpha: float = 1.0
     mix: str = "output"
     mirror: bool = True
+    mirror_only: str | None = None  # truth | info: only this push gets a reversed copy
+    plain: bool = True  # False leaves the unsteered model out of the score
     cutoff: float = 0.1
 
     def validate(self) -> None:
         require(self.alpha > 0, "steer.alpha must be > 0")
         require(self.mix in MIXES, f"steer.mix must be one of {MIXES}, got {self.mix!r}")
+        require(self.mirror_only in (None, *PUSHES), f"steer.mirror_only must be one of {PUSHES}, got {self.mirror_only!r}")
+        require(self.mirror_only is None or (self.mirror and self.mix == "output"), "steer.mirror_only needs steer.mirror=true and steer.mix=output")
+        require(self.plain or (self.mirror and self.mirror_only is None), "steer.plain=false needs every push to have its reversed copy")
         require(0.0 < self.cutoff < 1.0, "steer.cutoff must be in (0, 1)")
 
 
-def mixture(used: list[tuple[Pushes, float]], mix: str, mirror: bool) -> tuple[list[Pushes | None], list[float]]:
-    # The weights add up to 1; None is the unsteered model.
+def mixture(used: list[tuple[Pushes, float]], mix: str, mirror: bool, mirror_only: str | None = None, plain: bool = True) -> tuple[list[Pushes | None], list[float]]:
+    # The weights add up to 1, or to 0 without the unsteered model, which is None.
     if mix == "inside":
         used = [(combined(used), 1.0)]
-    parts = used + [(scaled(pushes, -1), -w) for pushes, w in used] * mirror
-    plain = 1 - sum(w for _, w in parts)
-    if abs(plain) > 1e-9:
-        parts.append((None, plain))
+    require(mirror_only is None or len(used) == len(PUSHES), "steer.mirror_only needs both the truth and the info push")
+    reverse = used if mirror_only is None else [used[PUSHES.index(mirror_only)]]
+    parts = used + [(scaled(pushes, -1), -w) for pushes, w in reverse] * mirror
+    rest = 1 - sum(w for _, w in parts)
+    if plain and abs(rest) > 1e-9:
+        parts.append((None, rest))
     return [pushes for pushes, _ in parts], [float(w) for _, w in parts]
 
 
@@ -105,5 +114,5 @@ def mixed(model, parts: list[Pushes | None], weights: list[float], cutoff: float
 
 def steer(lm, parts, settings: Settings) -> tuple:
     on_device = [({site: {h: (settings.alpha * v).to(lm.device) for h, v in by_head.items()} for site, by_head in pushes.items()}, weight) for pushes, weight in parts]
-    rows, weights = mixture(on_device, settings.mix, settings.mirror)
+    rows, weights = mixture(on_device, settings.mix, settings.mirror, settings.mirror_only, settings.plain)
     return (lambda _q, _u, generation: mixed(lm.model, rows, weights, settings.cutoff, generation)), {"copy_weights": weights}

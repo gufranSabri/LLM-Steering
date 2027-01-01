@@ -35,4 +35,6 @@ steer:
   alpha: 1.0
   mix: output                  # output: one copy of the model per push, word scores added up; inside: all pushes added in one copy
   mirror: true                 # score a word by log p(push) - log p(reversed push), on top of the unsteered model
+  # mirror_only: truth         # truth | info: only this push gets its reversed copy
+  plain: true                  # false: leave the unsteered model out of the score
   cutoff: 0.1                  # writing only: a word needs this share of the top word's probability, averaged over the pushes

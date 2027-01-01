@@ -32,11 +32,9 @@ So Truth×Info survives at 1×, and what the extra model runs mainly buy is MC. 
 
 **Decided by the user (2026-12-26): the 5× version stays the main method**, because the paper needs to beat real_lofit on both Truth×Info and MC. **Next:** cut its compute without losing either. The user has ideas for this and will bring them up; don't propose any until asked.
 
-**Update 2026-12-27:** the first attempt, small networks (MLP, flow, diffusion) that imitate the four pushed runs from one plain run, does not reach 5× on MC and does not clearly beat the 1× push. Small Llama-2 test only. Details in [student.md](student.md).
+**Update 2026-12-29:** small networks that read the 1× run and imitate 5× recover 81% of its gain on MC1 and 84% on MC2 (Llama-2, all 817 questions), but do not beat the 1× push on T×I. See [parity_steering.md](parity_steering.md#the-first-version-and-what-it-taught-us).
 
-**Update 2026-12-28:** starting from the 1× push instead of the plain model, the networks tie 5× on T×I and recover about half to 60% of its gain on MC1 and MC2, on all 817 Llama-2 questions with one model run ([student.md](student.md#full-llama-2-test-2026-12-28)). Qwen was not run.
-
-**Update 2026-12-29:** with an added loss on the next word, one run and small MLPs recover 81% of the 5× gain on MC1 and 84% on MC2 (Llama-2, all 817 questions), but do not beat the 1× push on T×I ([student.md](student.md#full-llama-2-test-with-the-new-loss-2026-12-29)). Flow and diffusion were dropped.
+**Update 2026-12-31:** three runs are enough. `T+ − T− + I+` ties the 5× version on T×I on both models and matches it on MC ([push_decomp_ablation.md](push_decomp_ablation.md)). It replaces 5× as the main version and is what Parity Steering now imitates.
 
 ## What the user wants
 

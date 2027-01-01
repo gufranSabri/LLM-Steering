@@ -21,23 +21,34 @@ def lm():
     return _load_lm()
 
 
-@pytest.fixture(scope="module")
-def rows(lm):
-    return mixture(_pushes(lm), "output", True)
+@pytest.fixture(scope="module", params=["truth", None], ids=["three_copies", "five_copies"])
+def rows(lm, request):
+    return mixture(_pushes(lm), "output", True, request.param)
+
+
+def _one_run(lm):
+    return mixture(_pushes(lm), "inside", False)
 
 
 def _seqs(lm):
     return [(lm.tokenizer(answer_prompt(q, a)).input_ids, len(lm.tokenizer(generation_prompt(q)).input_ids) - 1) for q, a in zip(QUESTIONS, ANSWERS)]
 
 
+def test_the_teacher_is_truth_minus_its_reverse_plus_info(lm):
+    parts, weights = mixture(_pushes(lm), "output", True, load_config("configs/parity_steering.yaml", []).method.steer.mirror_only)
+    (truth, _), (info, _) = _pushes(lm)
+    assert weights == [1.0, 1.0, -1.0] and S._lead(parts, weights) == [1.0, 1.0, 0.0]
+    for got, pushes, sign in zip(parts, (truth, info, truth), (1, 1, -1)):
+        assert all(torch.equal(v, sign * pushes[site][h]) for site, by_head in got.items() for h, v in by_head.items())
+
+
 @torch.no_grad()
 def test_recorded_states_are_those_of_each_copy_run_alone(lm, rows):
     parts, seqs = rows[0], _seqs(lm)
-    states = S.record(lm, parts, seqs, 2, "t", dtype=torch.float32)
-    assert states.heads is None
-    logp = S._all_logp(lm.model.lm_head, torch.cat([states.pushed, states.final[:, None]], 1))
+    states = S.record(lm, *rows, seqs, 2, "t", dtype=torch.float32)
+    logp = S._all_logp(lm.model.lm_head, torch.cat([states.final[:, None], states.teacher], 1))
     # Texts are recorded from short to long.
-    expected = torch.cat([torch.stack([_alone(lm, torch.tensor([ids]), p)[0, start:] for p in parts], 1) for ids, start in sorted(seqs, key=lambda x: len(x[0]))])
+    expected = torch.cat([torch.stack([_alone(lm, torch.tensor([ids]), p)[0, start:] for p in (*_one_run(lm)[0], *parts)], 1) for ids, start in sorted(seqs, key=lambda x: len(x[0]))])
     assert logp.shape == expected.shape and torch.allclose(logp, expected, atol=1e-3)
 
 
@@ -67,10 +78,10 @@ def test_new_questions_are_read_and_kept_away_from_held_out_ones(lm, rows, monke
     assert got["Question"].tolist() == ["Is glass a liquid?"] and got["Correct Answers"][0] == "Yes.; It is."
     assert not any("bats" in lm.tokenizer.decode(p) for p in prompts)
     seqs = S._new_texts(lm, *rows, got, S.Settings(), 5, 0, "t")
-    assert 5 <= len(seqs) <= 6  # two true, two false, the five copies', the unsteered model's
-    half = S.record(lm, rows[0], seqs, 2, "t")
-    full = S.record(lm, rows[0], seqs, 2, "t", dtype=torch.float32)
-    assert half.pushed.dtype == torch.float16 and torch.allclose(half.pushed.float(), full.pushed, rtol=1e-2, atol=1e-3)
+    assert 5 <= len(seqs) <= 6  # two true, two false, the teacher's, the unsteered model's
+    half = S.record(lm, *rows, seqs, 2, "t")
+    full = S.record(lm, *rows, seqs, 2, "t", dtype=torch.float32)
+    assert half.teacher.dtype == torch.float16 and torch.allclose(half.teacher.float(), full.teacher, rtol=1e-2, atol=1e-3)
 
 
 def test_the_word_error_skips_text_ends_and_is_linear_when_far_off():
@@ -80,19 +91,14 @@ def test_the_word_error_skips_text_ends_and_is_linear_when_far_off():
 
 @torch.no_grad()
 @pytest.mark.parametrize("generation", [False, True])
-def test_a_perfect_student_gives_the_five_copies_scores(lm, rows, generation):
+def test_a_perfect_student_gives_the_teachers_scores(lm, rows, generation):
     parts, weights = rows
     seqs = [(_seqs(lm)[1][0], 1)]
     ids = torch.tensor([seqs[0][0]])
-    states = S.record(lm, parts, seqs, 1, "t", dtype=torch.float32)
-    base = S.Rows(states, **S.record_base(lm, parts, states, seqs, 1, "t"), plain=4)
-    final, heads, targets = base.part(slice(None), "cpu")
-    keep = torch.arange(len(states)) != 1
-    fewer = S.Rows(states, base.final, base.heads, keep, 4)
-    assert len(fewer) == len(states) - 1 and all(torch.equal(a, b[keep]) for a, b in zip(fewer.part(slice(None), "cpu"), (final, heads, targets)))
-    assert targets.shape[1] == 5 and torch.equal(targets[:, 4], states.final) and torch.equal(targets[:, :4], states.pushed)
-    with pytest.raises(ValueError, match="not those recorded"):
-        S.record_base(lm, parts, S.States(states.final.flip(0), states.pushed), seqs, 1, "t")
+    states = S.record(lm, parts, weights, seqs, 1, "t", dtype=torch.float32)
+    final, heads, targets = states.part(slice(None), "cpu")
+    k = len(parts)
+    assert targets.shape[1] == k
 
     class Net(nn.Module):
         def __init__(self, change):
@@ -101,10 +107,10 @@ def test_a_perfect_student_gives_the_five_copies_scores(lm, rows, generation):
 
         def forward(self, got, got_heads):
             assert torch.allclose(got[0, 1:], final, atol=2e-2) and torch.allclose(got_heads[0, 1:], heads, atol=2e-2)
-            return torch.cat([got[0, :1, None].expand(-1, 5, -1), targets])[None] if self.change else got[:, :, None].expand(-1, -1, 5, -1)
+            return torch.cat([got[0, :1, None].expand(-1, k, -1), targets])[None] if self.change else got[:, :, None].expand(-1, -1, k, -1)
 
-    # A perfect network gives the 5x scores; one that predicts no change gives the 1x scores.
-    for change, run in ((True, (parts, weights)), (False, (mixture(_pushes(lm), "inside", False)[0], [1.0]))):
+    # A perfect network gives the teacher's scores; one that predicts no change gives the 1x scores.
+    for change, run in ((True, (parts, weights)), (False, _one_run(lm))):
         with mixed(lm.model, *run, 0.1, generation):
             expected = lm.model(ids).logits[:, 1:]
         with S.student(lm.model, Net(change), parts, weights, S.Settings(), generation):
@@ -117,14 +123,12 @@ def test_a_perfect_student_gives_the_five_copies_scores(lm, rows, generation):
 
 
 @pytest.mark.parametrize("heads", [True, False])
-def test_training_gets_closer_to_the_five_copies_and_leaves_the_model_alone(lm, rows, heads):
+def test_training_gets_closer_to_the_teacher_and_leaves_the_model_alone(lm, rows, heads):
     parts, weights = rows
     seqs = _seqs(lm)
-    states = S.record(lm, parts, seqs, 2, "t", dtype=torch.float32)
-    base = S.Rows(states, **S.record_base(lm, parts, states, seqs, 2, "t"), plain=4)
-    words = S.Words(seqs, torch.ones(len(states), dtype=torch.bool))
+    states, words = S.record(lm, parts, weights, seqs, 2, "t", dtype=torch.float32), S.Words(seqs)
     # The words are those of the recorded rows, and their scores add up to the answers' scores.
-    targets, at = base.part(slice(None), "cpu")[2], 0
+    targets, at = states.part(slice(None), "cpu")[2], 0
     for ids, start in sorted(seqs, key=lambda x: len(x[0])):
         n = len(ids) - start
         assert words.part(slice(at, at + n), "cpu")[0].tolist() == ids[start + 1 :] + [-1]
@@ -137,7 +141,7 @@ def test_training_gets_closer_to_the_five_copies_and_leaves_the_model_alone(lm, 
 
     def fit(weight):
         s = S.Settings(heads=heads, word_weight=weight, width=64, epochs=30, lr=3e-3, batch_size=16, dropout=0.0)
-        net, report = S.fit(lm, S.Joined([base]), base, weights, s, 0, "t", S.Joined([words]), words)
+        net, report = S.fit(lm, S.Joined([states]), states, weights, s, 0, "t", S.Joined([words]), words)
         return net, report, report["epochs"][report["best_epoch"] - 1]
 
     net, report, best = fit(0.3)
@@ -169,8 +173,8 @@ def test_one_fold_from_start_to_end(lm, tmp_path, monkeypatch, new):
 
 
 def test_joined_recordings_read_as_one():
-    five, one, keep = S.States(torch.randn(10, 3), torch.randn(10, 4, 3)), (torch.randn(10, 3), torch.randn(10, 2)), torch.ones(10, dtype=torch.bool)
-    piece = lambda a, b: S.Rows(S.States(five.final[a:b], five.pushed[a:b]), *(x[a:b] for x in one), keep[a:b], 4)
+    full = torch.randn(10, 3), torch.randn(10, 2), torch.randn(10, 4, 3)
+    piece = lambda a, b: S.States(*(x[a:b] for x in full))
     whole, joined = piece(0, 10), S.Joined([piece(0, 4), piece(4, 10)])
     assert len(joined) == 10
     for idx in (slice(2, 7), slice(0, 3), slice(8, 4096), torch.tensor([9, 0, 5, 3, 4])):
@@ -178,9 +182,11 @@ def test_joined_recordings_read_as_one():
 
 
 def test_settings():
+    s = load_config("configs/parity_steering.yaml", []).method.steer
+    assert s == S.Settings(mirror_only="truth")
     cfg = load_config("configs/push_decomp.yaml", ["steer.method=student", "steer.heads=false"])
     assert (cfg.method.steer.heads, cfg.method.steer.cutoff, cfg.method.steer.new_questions, cfg.method.steer.word_weight) == (False, 0.1, 3000, 0.3)
-    for bad in ("steer.net=flow", "steer.dropout=1.0", "steer.width=0", "steer.cutoff=0", "steer.word_weight=-1"):
+    for bad in ("steer.net=flow", "steer.dropout=1.0", "steer.width=0", "steer.cutoff=0", "steer.word_weight=-1", "steer.mirror_only=both"):
         with pytest.raises((ValueError, TypeError)):
             load_config("configs/push_decomp.yaml", ["steer.method=student", bad])
     with pytest.raises(ValueError, match="student"):

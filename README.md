@@ -22,7 +22,7 @@ A run is skipped if `runs/<run_name>/metrics.json` already exists. Without `--ru
 |---|---|---|
 | `locate` | Which heads? | `iti`: a probe per head, ranked by validation accuracy. `real`: REAL's VQ-AE + GRU score, released or trained. `disco`: nearest-class-mean accuracy, queries and values ranked separately. |
 | `direction` | Which push? | `iti`: average true minus average false output, unit length, times the head's spread. `lofit`: one push per head trained with LoFiT's DPO. `disco`: average true minus average false query and value. `push_decomp`: two trained pushes on the queries and values, one for truth and one for informativeness. |
-| `steer` | How is it applied? | `new_tokens`: only the newly written tokens when generating, every token when scoring (ITI). `every_token`: every token, the prompt included (LoFiT, DISCO). `mixture`: a copy of the model per push and per reversed push, word scores added up (push_decomp). |
+| `steer` | How is it applied? | `new_tokens`: only the newly written tokens when generating, every token when scoring (ITI). `every_token`: every token, the prompt included (LoFiT, DISCO). `mixture`: a copy of the model per push and per reversed push, word scores added up (push_decomp). `student`: one run, and small networks that predict those copies (parity_steering). |
 
 | Config | locate | direction | steer | Doc | Source |
 |---|---|---|---|---|---|
@@ -31,13 +31,14 @@ A run is skipped if `runs/<run_name>/metrics.json` already exists. Without `--ru
 | `real_lofit` | `real`, 32 heads | `lofit` | `every_token` | [real_lofit.md](docs/real_lofit.md) | REAL's heads + LoFiT `lofit_trainer.py` (TRL 0.8.1 DPO) |
 | `disco` | `disco`, tuned | `disco` | `every_token`, alpha tuned | [disco_explained.md](docs/disco_explained.md) | DISCO, arXiv 2509.16820, `MaxTorop/DISCO` |
 | `push_decomp` | `real`, 32 heads | `push_decomp` | `mixture` | [push_decomp.md](docs/push_decomp.md) | this repo; the loss is LoFiT's DPO |
+| `parity_steering` | `real`, 32 heads | `push_decomp` | `student` | [parity_steering.md](docs/parity_steering.md) | this repo |
 
 Any locate works with any direction and any steer:
 
 - **Switching with `--set`** keeps the yaml's settings that the new choice also has, such as `num_heads`, and uses defaults for the rest. A setting the chosen method does not have is an error.
 - **Alpha does not carry over in meaning.** The `iti` direction needs a large one (15), while the trained pushes are used as they are (1). Set `steer.alpha` when you switch between them.
 - **A `tune` section** picks the number of heads and alpha per fold, by judged Truth×Info or hallucination on that fold's validation questions, instead of `locate.num_heads` and `steer.alpha`. `disco` uses it, and it works with any direction that is not trained.
-- **Models with fewer value heads than heads** (Llama 3.1, Qwen 2.5): `disco`'s heads and direction only work with each other there, and `push_decomp` only with `mixture`. Other picks stop with an error.
+- **Models with fewer value heads than heads** (Llama 3.1, Qwen 2.5): `disco`'s heads and direction only work with each other there, and `push_decomp` only with `mixture` or `student`. Other picks stop with an error.
 
 `disco` differs from the paper in three ways: one grid pass without the refinement rounds, this repo's prompts, judge and answer length, and only the top k heads are pushed (the released code also pushes every head of any layer that has no top-k head). Every setting it tries is written to `runs/<run_name>/fold_*_tuning.csv`.
 

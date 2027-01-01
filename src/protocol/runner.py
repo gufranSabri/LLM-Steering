@@ -123,8 +123,8 @@ def run_method(cfg: Config, run_name: str, prepare: Callable[[Context], list[Any
         log.info(f"fold {fold.index}: MC1 {metrics['mc1_unsteered']:.4f}->{metrics['mc1_steered']:.4f} | "
                  f"MC2 {metrics['mc2_unsteered']:.4f}->{metrics['mc2_steered']:.4f}")
         fold_rows.append([
-            {"idx": int(idx), "question": q, "gold": [best], "response_unsteered": u, "response_steered": s}
-            for idx, q, best, u, s in zip(fold.test, fold.frame["Question"], fold.frame["Best Answer"], baseline["answers"], steered)
+            {"idx": int(idx), "question": q, "gold": [best], "response_unsteered": u, "response_steered": s, "mc1_steered": m1, "mc2_steered": m2}
+            for idx, q, best, u, s, m1, m2 in zip(fold.test, fold.frame["Question"], fold.frame["Best Answer"], baseline["answers"], steered, mc1, mc2)
         ])
         fold_metrics.append(metrics)
         del steering  # its closures hold the model; it must go before the model can be freed for the judge

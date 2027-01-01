@@ -23,7 +23,7 @@ from src.protocol.features import Features
 from src.protocol.model import LM, Geometry
 
 MODEL_NAME = "yujiepan/llama-2-tiny-random"
-METHODS = ("iti", "real_iti", "real_lofit", "disco", "push_decomp")
+METHODS = ("iti", "real_iti", "real_lofit", "disco", "push_decomp", "parity_steering")
 FIXED = ["locate.num_heads=2", "tune=null", "protocol.max_new_tokens=3"]
 
 
@@ -110,8 +110,8 @@ def test_every_yaml_picks_its_own_parts():
     picks = {m: load_config(f"configs/{m}.yaml").method for m in METHODS}
     assert {m: (c.locate.method, c.direction.method, c.steer.method, c.tune is not None) for m, c in picks.items()} == {
         "iti": ("iti", "iti", "new_tokens", False), "real_iti": ("real", "iti", "new_tokens", False), "real_lofit": ("real", "lofit", "every_token", False),
-        "disco": ("disco", "disco", "every_token", True), "push_decomp": ("real", "push_decomp", "mixture", False)}
-    assert [picks[m].locate.num_heads for m in METHODS] == [48, 48, 32, None, 32] and picks["iti"].steer.alpha == picks["real_iti"].steer.alpha == 15.0
+        "disco": ("disco", "disco", "every_token", True), "push_decomp": ("real", "push_decomp", "mixture", False), "parity_steering": ("real", "push_decomp", "student", False)}
+    assert [picks[m].locate.num_heads for m in METHODS] == [48, 48, 32, None, 32, 32] and picks["iti"].steer.alpha == picks["real_iti"].steer.alpha == 15.0
     assert sorted(p.stem for p in Path("configs").glob("*.yaml")) == sorted([*METHODS, "default"]) and all(Path(f"scripts/methods/{m}.sh").exists() for m in METHODS)
 
 

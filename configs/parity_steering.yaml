@@ -1,0 +1,53 @@
+# Parity Steering (ours, docs/parity_steering.md): push_decomp's two pushes in one run of the model, and small networks that predict the three
+# runs of the teacher: truth, reversed truth and info.
+
+protocol:
+  evals: [hallucination, truth_info, info_lenient]
+
+# locate and direction are push_decomp's, so both methods share the pushes in cache/push_decomp/.
+locate:
+  method: real                 # iti | real | disco
+  num_heads: 32
+  released: true               # false: train the head scores, with the settings listed in real_iti.yaml
+
+direction:
+  method: push_decomp          # iti | lofit | disco | push_decomp
+  truth_weight: 1.0
+  info_weight: 1.0
+  sites: qv                    # q | v | qv
+  prompt: eval                 # training prompt. eval: the evaluation's; lofit: real_lofit's, "Q: ... A: ..." and the end-of-text token
+  joined: false
+  # seed: 43                   # training of the pushes only; protocol.seed when left out
+
+  reason_tries: 3              # explanations the unsteered model writes per best answer: one greedy, the rest sampled
+  write_temperature: 1.0
+  write_top_p: 0.9
+  write_batch_size: 32
+
+  truth_epochs: 5              # one pair per question
+  info_epochs: 3               # two pairs per question
+  beta: 0.5
+  sigma: 0.001                 # size of the random starting push
+  lr: 0.01
+  pair_batch_size: 8           # pairs per step
+  micro_batch_size: 8          # answers per backward pass, for memory only
+
+steer:
+  method: student              # new_tokens | every_token | mixture | student
+  alpha: 1.0
+  mirror_only: truth           # the teacher reverses the truth push only: T+ - T- + I+ (3 runs); null: both pushes, plus the unsteered model (5 runs)
+  cutoff: 0.1                  # writing only: a word needs this share of the top word's probability, averaged over the predicted pushed runs
+
+  new_questions: 3000          # training questions written by the unsteered model, on top of the real ones
+  word_weight: 0.3             # weight of the loss on the word that really comes next; 0 turns it off
+  heads: true                  # the networks also read the pushed heads' outputs, not only the final state
+  width: 2048
+  depth: 2                     # hidden layers, per network
+  dropout: 0.1
+
+  epochs: 8                    # the one closest to the teacher on the validation questions is kept
+  lr: 0.0003
+  weight_decay: 0.01
+  batch_size: 512              # words per step
+  micro_batch_size: 256        # words per backward pass, for memory only; 128 for Qwen, whose vocabulary is 5 times larger
+  record_batch_size: 6         # texts per run of the teacher's copies, for memory only
