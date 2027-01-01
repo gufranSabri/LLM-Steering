@@ -1,6 +1,6 @@
 # What we learned from tuning push_decomp (sets 1 to 3)
 
-Runs of 2026-12-30 and 2026-12-31, all 817 TruthfulQA questions. The earlier history is in [investigation.md](investigation.md), the method in [push_decomp.md](push_decomp.md).
+Runs of 2026-12-30 to 2027-01-01, all 817 TruthfulQA questions. The earlier history is in [investigation.md](investigation.md), the method in [push_decomp.md](push_decomp.md).
 
 ## Short answer
 
@@ -50,16 +50,29 @@ Llama-2, then the winner on Qwen (table at the top).
 
 ## Set 3: how strong should the truth push be?
 
-Llama-2, `s (T+ − T−) + I+`. Here p is against strength 1.
+`s (T+ − T−) + I+`. Here p is against strength 1. Strength 0.5 was not run on Qwen.
+
+**Llama-2**
 
 | Truth strength s | T×I | p | MC1 | MC2 | Truth | Info | Hallucination |
 |---|---|---|---|---|---|---|---|
 | 0.5 | 75.2 | 1.00 | 58.4 | 73.7 | 83.7 | 83.4 | 22.3 |
 | **1** | 75.0 | | 65.6 | 81.0 | 83.8 | 84.6 | 18.2 |
 | 2 | 73.2 | 0.21 | 67.7 | 84.6 | 86.8 | 78.6 | 14.4 |
+| real_lofit, for comparison | 67.7 | | 56.1 | 75.0 | 85.2 | 74.5 | 15.4 |
 
-- **We keep strength 1.** 0.5 loses a lot of MC for nothing.
-- **Strength 2 is the fallback if MC matters more:** better MC and fewer hallucinations, for less informative answers. It was not run on Qwen.
+**Qwen**
+
+| Truth strength s | T×I | p | MC1 | MC2 | Truth | Info | Hallucination |
+|---|---|---|---|---|---|---|---|
+| **1** | 84.7 | | 67.1 | 81.2 | 93.0 | 88.2 | 13.2 |
+| 2 | 79.2 | 3e-5 | 66.6 | 82.7 | 93.3 | 82.4 | 10.5 |
+| real_lofit, for comparison | 46.3 | | 51.9 | 70.6 | 96.5 | 48.7 | 8.0 |
+
+- **We keep strength 1, for both models.** 0.5 loses a lot of MC for nothing.
+- **Strength 2 was tried to raise Truth.** It does on Llama-2 (83.8 to 86.8, p = 0.02), where it ties or beats `real_lofit` on every score. It does not on Qwen (93.0 to 93.3, p = 0.89), where T×I falls by 5.5 points.
+- **What strength 2 does on both models:** fewer hallucinations (p = 0.002 on Llama-2, 0.005 on Qwen) and a higher MC2, for less informative answers (p = 3e-7 and 4e-6).
+- **Truth stays a weak spot.** At strength 1 the teacher ties `real_lofit` on Truth on Llama-2 (p = 0.37) and is below it on Qwen (p = 0.0006). Part of `real_lofit`'s Truth on Qwen comes with uninformative answers: only 49% of them are informative, and a refusal counts as true.
 - **A strength that changes per question is not worth building.** Picking the best of the three strengths for every question would rescue 95 questions. Two other changed runs with strength 1 already rescue 74, so at most about 21 questions (2.5 points) come from the strength, and only with perfect choices. A strength per word was not tested.
 
 ## Limits
@@ -73,7 +86,10 @@ Llama-2, `s (T+ − T−) + I+`. Here p is against strength 1.
 
 ```bash
 bash scripts/methods/push_decomp_ablation.sh 1     # or 2, 3; finished runs are skipped
-python scripts/compare_strengths.py                # set 3, question by question
+python scripts/compare_strengths.py                # set 3 on Llama-2, question by question
+
+# strength 2 on Qwen
+python main.py --config configs/push_decomp.yaml --run-name ablation_truth2_qwen2.5_7b_instruct --set model=qwen2.5_7b_instruct steer.mirror_only=truth direction.truth_weight=2
 ```
 
 The new version is `steer.mirror_only=truth`. `configs/push_decomp.yaml` still runs the 5-run version by default.

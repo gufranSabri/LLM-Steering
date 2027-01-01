@@ -1,6 +1,6 @@
 # Investigation: is push_decomp really better than real_lofit?
 
-Handover for whoever continues this on a new machine. Covers the session of 2026-12-25 and 2026-12-26. Read this first: where it disagrees with [status.md](status.md) or [push_decomp.md](push_decomp.md), this file is newer. Those two still explain the method well.
+Handover for whoever continues this on a new machine. Covers the session of 2026-12-25 and 2026-12-26. For where things stand now, read [status.md](status.md) first. Where this file disagrees with [push_decomp.md](push_decomp.md), this file is newer.
 
 ## Where we are
 
@@ -37,6 +37,8 @@ So Truth×Info survives at 1×, and what the extra model runs mainly buy is MC. 
 **Update 2026-12-31:** three runs are enough. `T+ − T− + I+` ties the 5× version on T×I on both models and matches it on MC ([push_decomp_ablation.md](push_decomp_ablation.md)). It replaces 5× as the main version and is what Parity Steering now imitates.
 
 **Update 2027-01-01:** Parity Steering with the 3-run teacher works on both models in one run. Llama-2: T×I 73.1, MC1 65.2, MC2 80.0. Qwen: 84.1, 65.6, 79.8. It beats real_lofit on all three, keeps 77 to 96% of the teacher's MC gain over 1×, and ties 1× on T×I. Tables and tests: [parity_steering.md](parity_steering.md#results).
+
+**Also 2027-01-01:** doubling the truth push does not raise Truth on Qwen and costs 5.5 points of T×I there, so the teacher stays at strength 1 and Parity Steering needs no retraining ([push_decomp_ablation.md](push_decomp_ablation.md#set-3-how-strong-should-the-truth-push-be)).
 
 ## What the user wants
 

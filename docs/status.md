@@ -1,6 +1,41 @@
 # Status
 
-Updated 2026-12-23. **Out of date: read [parity_steering.md](parity_steering.md#results) for the current method and results**, and [investigation.md](investigation.md) for the history and decisions.
+Updated 2027-01-01.
+
+## Where we are
+
+**Goal:** submit Parity Steering to ICML.
+
+**The method:** the model runs once with a truth push and an informativeness push, and three small networks correct the result so that it scores words like a teacher that needs three runs ([parity_steering.md](parity_steering.md)).
+
+All 817 TruthfulQA questions:
+
+| | Runs | Llama-2 T×I | MC1 | MC2 | Truth | Halluc. | Qwen T×I | MC1 | MC2 | Truth | Halluc. |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| real_lofit, LoFiT's prompt | 1 | 67.7 | 56.1 | 75.0 | 85.2 | 15.4 | 46.3 | 51.9 | 70.6 | 96.5 | 8.0 |
+| 1× (both pushes, no correction) | 1 | 72.3 | 55.2 | 73.4 | 82.3 | 21.8 | 85.8 | 57.2 | 74.7 | 91.9 | 15.9 |
+| **Parity Steering** | **1** | **73.1** | **65.2** | **80.0** | 84.0 | 18.7 | **84.1** | **65.6** | **79.8** | 91.9 | 14.8 |
+| Teacher | 3 | 75.0 | 65.6 | 81.0 | 83.8 | 18.2 | 84.7 | 67.1 | 81.2 | 93.0 | 13.2 |
+
+- **Strong:** in one run it beats `real_lofit` on T×I, MC1 and MC2 on both models, and keeps 77 to 96% of the teacher's MC gain over 1×.
+- **Weak:** Truth is a tie on Llama-2 and lower on Qwen, and it hallucinates more than `real_lofit` on both. On T×I it only ties 1×. The full list of what the paper can and can't say is in [parity_steering.md](parity_steering.md#results).
+
+**Done**
+
+- The teacher is final: `T+ − T− + I+`, strength 1 ([push_decomp_ablation.md](push_decomp_ablation.md)).
+- Parity Steering is trained and tested on both models.
+
+**Still to do** (proposed order, not decided)
+
+1. Check that the idea is new. Only a handful of searches were done, and [some papers come close](parity_steering.md#closest-published-work).
+2. Test on a second dataset. Everything so far is TruthfulQA.
+3. Write the paper.
+
+---
+
+# Older status, 2026-12-23
+
+**Out of date,** kept for the record. The history and decisions since then are in [investigation.md](investigation.md).
 
 ## Goal
 
