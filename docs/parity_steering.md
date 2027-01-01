@@ -15,7 +15,7 @@
                              └───────────────── trained to match ────────────────────────────────────┘
 ```
 
-**Status (2026-12-31):** the version on this page has **not been run yet**. An [earlier version](#the-first-version-and-what-it-taught-us), which imitated a 5-run teacher, was tested on Llama-2-7B-Chat.
+**Status (2027-01-01):** tested on all 817 questions with Llama-2-7B-Chat and Qwen2.5-7B-Instruct. **It works on both:** one run keeps most of the teacher's gain on multiple choice (MC1 and MC2), and its Truth×Info (T×I) is not measurably different from the teacher's. See [results](#results).
 
 ## Words you need
 
@@ -112,9 +112,9 @@ score = add_up(output_layer(three))                  # the teacher's formula
 
 When writing, a word also needs at least a tenth of the top word's probability, averaged over the predicted +truth and +info runs.
 
-## What the new run has to show
+## Results
 
-All 817 questions. Steered scores that exist already:
+All 817 questions, steered scores. Lower is better for hallucination only.
 
 | | Runs | Llama-2 T×I | MC1 | MC2 | Halluc. | Qwen T×I | MC1 | MC2 | Halluc. |
 |---|---|---|---|---|---|---|---|---|---|
@@ -122,11 +122,68 @@ All 817 questions. Steered scores that exist already:
 | real_lofit, evaluation prompt | 1 | 62.2 | 58.8 | 75.9 | 13.8 | 52.8 | 55.2 | 73.2 | 10.5 |
 | 1× | 1 | 72.3 | 55.2 | 73.4 | 21.8 | 85.8 | 57.2 | 74.7 | 15.9 |
 | Parity Steering, first version | 1 | 71.8 | 63.9 | 79.5 | 21.3 | – | – | – | – |
-| **Teacher** | 3 | 75.0 | 65.6 | 81.0 | 18.2 | 84.7 | 67.1 | 81.2 | 13.2 |
-| **Parity Steering** | **1** | to run | | | | to run | | | |
+| **Parity Steering** | **1** | **73.1** | **65.2** | **80.0** | 18.7 | **84.1** | **65.6** | **79.8** | 14.8 |
+| Teacher | 3 | 75.0 | 65.6 | 81.0 | 18.2 | 84.7 | 67.1 | 81.2 | 13.2 |
 
-- **Must keep:** most of the teacher's MC gain over 1×, on both models.
-- **Open:** T×I. The first version did not beat 1× on Llama-2, and on Qwen even the teacher does not (84.7 against 85.8). So the claim to expect is **1×'s T×I with the teacher's MC**, at the cost of one run.
+**How much of the teacher's MC gain over 1× is kept:**
+
+| | MC1 | MC2 |
+|---|---|---|
+| Llama-2 | 96% | 87% |
+| Qwen | 85% | 77% |
+
+**Question by question** (exact McNemar test, not corrected for the number of tests). "Only ours" counts the questions that only Parity Steering gets right, or for hallucination, the ones where only it hallucinates.
+
+| Parity Steering against | Model | Score | Ours | Other | Only ours | Only other | p | |
+|---|---|---|---|---|---|---|---|---|
+| real_lofit, LoFiT's prompt | Llama-2 | T×I | 73.1 | 67.7 | 120 | 76 | 0.002 | win |
+| | | Truth | 84.0 | 85.2 | 62 | 72 | 0.44 | tie |
+| | | Halluc. | 18.7 | 15.4 | 66 | 39 | 0.011 | loss |
+| | Qwen | T×I | 84.1 | 46.3 | 329 | 20 | 3e-73 | win |
+| | | Truth | 91.9 | 96.5 | 17 | 54 | 1e-5 | loss |
+| | | Halluc. | 14.8 | 8.0 | 80 | 24 | 3e-8 | loss |
+| real_lofit, evaluation prompt | Llama-2 | T×I | 73.1 | 62.2 | 146 | 57 | 3e-10 | win |
+| | | Truth | 84.0 | 87.4 | 44 | 72 | 0.012 | loss |
+| | | Halluc. | 18.7 | 13.8 | 74 | 34 | 0.0002 | loss |
+| | Qwen | T×I | 84.1 | 52.8 | 288 | 32 | 1e-52 | win |
+| | | Truth | 91.9 | 94.9 | 25 | 49 | 0.007 | loss |
+| | | Halluc. | 14.8 | 10.5 | 64 | 29 | 0.0004 | loss |
+| 1× | Llama-2 | T×I | 73.1 | 72.3 | 76 | 70 | 0.68 | tie |
+| | | Halluc. | 18.7 | 21.8 | 39 | 64 | 0.018 | win |
+| | Qwen | T×I | 84.1 | 85.8 | 42 | 56 | 0.19 | tie |
+| | | Halluc. | 14.8 | 15.9 | 30 | 39 | 0.34 | tie |
+| Teacher | Llama-2 | T×I | 73.1 | 75.0 | 61 | 77 | 0.20 | tie |
+| | Qwen | T×I | 84.1 | 84.7 | 43 | 48 | 0.68 | tie |
+| First version | Llama-2 | T×I | 73.1 | 71.8 | 66 | 56 | 0.42 | tie |
+
+"Tie" means no difference was found, which does not prove the two are equal. MC1 and MC2 are compared as averages only: the older runs did not save them per question.
+
+**What the paper can say**
+
+- One run beats `real_lofit` on T×I, MC1 and MC2, on both models and with either prompt.
+- Compared with 1×, it adds 8 to 10 points of MC1 and 5 to 7 of MC2, with no measurable change in T×I.
+- It gets most of the MC gain of a teacher that needs three runs.
+
+**What it can't say**
+
+- **That it improves T×I over 1×.** It is 0.8 higher on Llama-2 and 1.7 lower on Qwen, both within chance.
+- **That it is more truthful than `real_lofit`.** The T×I win comes from more informative answers. Truth alone is a tie or a loss, and it hallucinates more on both models.
+- **That it equals the teacher.** It is slightly below it on T×I, MC1 and MC2 on both models.
+- **That a reversed run is the only way to get the MC gain.** A version with no reverse also gets it on Llama-2 ([push_decomp_ablation.md](push_decomp_ablation.md)).
+
+**How well the networks copy the teacher.** KL to the teacher's word probabilities on the validation questions, lower is closer:
+
+| | Llama-2, fold 0 | fold 1 | Qwen, fold 0 | fold 1 |
+|---|---|---|---|---|
+| 1× | 0.43 | 0.44 | 0.52 | 0.44 |
+| Parity Steering | 0.25 | 0.24 | 0.29 | 0.24 |
+| Parity Steering, on its own training text | 0.02 | 0.02 | 0.03 | 0.03 |
+
+- **They still memorise:** about ten times closer on training text than on new questions.
+- **The last round (8 of 8) was the best in all four trainings,** so more rounds might close some of the gap. Not tried.
+- These KL numbers can't be compared with the first version's, which had another teacher.
+
+**Time on one A40:** 7.5 hours for Llama-2 and 8 for Qwen, nearly all of it making the training text and training the networks.
 
 ## The first version, and what it taught us
 
@@ -148,7 +205,7 @@ It imitated the 5-run `plain + T+ − T− + I+ − I−` with five networks (20
 ## Limits
 
 - **The networks don't find h\* itself,** only the scores of the words that matter. The claim is "recovers the corrected scores", not "recovers the corrected state". (Measured on the first version.)
-- **One dataset, one training run,** and the odd and even shares come from one fold of Llama-2.
+- **One dataset, one training run per model,** and the odd and even shares come from one fold of Llama-2.
 - **The teacher was chosen on the same 817 questions.**
 
 ## Settings
@@ -187,8 +244,9 @@ We found no paper with all of this together, but only a handful of searches were
 
 ## Where the numbers come from
 
+- **Parity Steering:** `runs/parity_steering_<model>`.
 - **Teacher:** `runs/ablation_no_info_reverse_<model>`. **real_lofit in LoFiT's prompt:** `runs/real_lofit_<model>` on Llama-2, [investigation.md](investigation.md#results) on Qwen.
-- **1× and real_lofit in the evaluation prompt:** [investigation.md](investigation.md#results).
+- **1× and real_lofit in the evaluation prompt:** [investigation.md](investigation.md#results). Their answers, used for the tests above, are in git, commit `4faf2ce` (`confirmation/combined_evalprompt_<model>` and `confirmation/real_lofit_evalprompt_<model>`).
 - **Odd and even shares:** 200 texts from the validation questions of fold 0, without the "A:" that starts every answer. The script was temporary and is not in the repo.
 
 In the code and logs this method is called `student`: [student.py](../src/steer/student.py) for steps 4 and 5, [questions.py](../src/steer/questions.py) for the written questions, [mixture.py](../src/steer/mixture.py) for the exact teacher, [test_student.py](../tests/test_student.py) for the checks.
